@@ -23,8 +23,6 @@ Faster Spotify is a Spotify client written in Swift with Apple's own SwiftUI and
 
 **You need Spotify Premium.**
 
-**This is early.** You build it yourself for now, and it has only been used on one Mac.
-
 ![The Faster Spotify window with recently played songs and the player bar, showing sample songs](assets/screenshot.png)
 
 [Features](#what-you-can-do) · [Install](#install) · [First song](#start-listening) · [Mini player](#the-mini-player) · [Measurements](#how-fast-how-small) · [Help](#guides-and-help)
@@ -98,7 +96,7 @@ bash QUALITY_GATES.sh
 - `linux/` is the start of the Rust version for Linux and Windows. Sign-in and search work against a simulated Spotify; there is no window yet.
 - `BENCHMARK.sh` compares the speed of two builds.
 
-Much of the code is written with AI coding tools and checked by these tests. Never put keys, tokens or Spotify's player in an issue or pull request.
+Never put keys, tokens or Spotify's player in an issue or pull request.
 
 ## License
 
