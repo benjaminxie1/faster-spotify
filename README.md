@@ -102,4 +102,4 @@ Never put keys, tokens or Spotify's player in an issue or pull request.
 
 [MIT](LICENSE). It covers this code, not Spotify's player, name or content.
 
-Faster Spotify is not affiliated with, endorsed by or sponsored by Spotify. Spotify is a trademark of Spotify AB. The layout of this page follows [Spotifast](https://github.com/crmne/spotifast), another native Spotify client.
+Faster Spotify is not affiliated with, endorsed by or sponsored by Spotify. Spotify is a trademark of Spotify AB.
