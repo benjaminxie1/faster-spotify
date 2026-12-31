@@ -1,0 +1,59 @@
+# Windows CI for shared Rust crates (`needle-model`, `needle-webapi`, and `needle-player` once merged).
+name: windows-ci
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "linux/Cargo.toml"
+      - "linux/Cargo.lock"
+      - "linux/crates/model/**"
+      - "linux/crates/webapi/**"
+      - "linux/crates/player/**"
+      - "linux/fakes/**"
+      - ".github/workflows/windows-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "linux/Cargo.toml"
+      - "linux/Cargo.lock"
+      - "linux/crates/model/**"
+      - "linux/crates/webapi/**"
+      - "linux/crates/player/**"
+      - "linux/fakes/**"
+      - ".github/workflows/windows-ci.yml"
+
+concurrency:
+  group: windows-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: linux
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: linux
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy -p needle-model -p needle-webapi --all-targets -- -D warnings
+      - name: Test model and webapi (including Windows Credential Manager)
+        run: cargo test -p needle-model -p needle-webapi
+      - name: Test player (if present)
+        shell: bash
+        run: |
+          if [ -d crates/player ]; then
+            cargo clippy -p needle-player --all-targets -- -D warnings
+            cargo test -p needle-player
+          else
+            echo "crates/player not yet merged on this branch; skipping until linux/B lands"
+          fi

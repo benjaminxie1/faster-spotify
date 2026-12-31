@@ -1,0 +1,50 @@
+name: webapi-ci
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "linux/Cargo.toml"
+      - "linux/Cargo.lock"
+      - "linux/crates/model/**"
+      - "linux/crates/webapi/**"
+      - "linux/fakes/**"
+      - ".github/workflows/webapi-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "linux/Cargo.toml"
+      - "linux/Cargo.lock"
+      - "linux/crates/model/**"
+      - "linux/crates/webapi/**"
+      - "linux/fakes/**"
+      - ".github/workflows/webapi-ci.yml"
+
+concurrency:
+  group: webapi-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: linux
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: linux
+      - name: Check formatting
+        run: cargo fmt --all -- --check
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets -- -D warnings
+      - name: Run workspace tests
+        run: cargo test --workspace
+      - name: Run webapi benchmark (release)
+        if: hashFiles('linux/crates/webapi/examples/bench_webapi.rs') != ''
+        run: cargo run --release --example bench_webapi && ls -lh target/release/examples/bench_webapi
