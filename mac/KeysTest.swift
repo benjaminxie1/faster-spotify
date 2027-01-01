@@ -63,12 +63,12 @@ func testKeys(_ p:Player,_ songs:[Object],_ capture:(String)->Void){
     // Nothing takes another's keys, or macOS's. ⌘P was here before.
     let signs=all.map(keySign);want(Set(signs).count==signs.count && signs.count>20,"no key is used twice",signs)
     let macOS=Set("ABCDFGIJMNOSTUVXZ,`-=:;".map{"⌘\($0)"}+["⇧⌘3","⇧⌘4","⇧⌘5","⇧⌘/","⇧⌘?","⇧⌘A","⇧⌘C","⇧⌘G","⇧⌘N","⇧⌘P","⇧⌘Q","⇧⌘S","⇧⌘V","⇧⌘Z","⌥⌘C","⌥⌘D","⌥⌘F","⌥⌘H","⌥⌘I","⌥⌘M","⌥⌘Q","⌥⌘S","⌥⌘T","⌥⌘V","⌥⌘W","⌃⌘A","⌃⌘D","⌃⌘F","⌃⌘N","⌃⌘Q","⌃⌘T","⌃⌘V","⌘↑","⌘↓","⌘←","⌘→","⇧⌘←","⇧⌘→"])
-    let asked:Set=["⇧⌘P"]   // Page Setup elsewhere, the palette here
+    let asked:Set=["⇧⌘P","⌘,"]   // Page Setup elsewhere, the palette here; ⌘, is Settings everywhere
     let editing:Set=["⌘Z","⌘X","⌘C","⌘V","⌘A"]
     want(macOS.intersection(signs).subtracting(editing).subtracting(asked).isEmpty && find("⌘/") != nil,"no macOS key is taken",macOS.intersection(signs).subtracting(editing))
 
     // Typing in search, with every shortcut
-    let playsOn:Set=["⌘0","⌘K","⌘L","⌘↩","⇧⌘M","⇧⌘I","⌃⌘S","⌘/","⇧⌘P"]   // answer the search or only change the window
+    let playsOn:Set=["⌘0","⌘K","⌘L","⌘↩","⇧⌘M","⇧⌘I","⌃⌘S","⌘/","⇧⌘P","⌘,"]   // answer the search or only change the window
     let leave:Set=["⌘H","⌘Q","⌘W"]
     p.navigate("recent");delegate.focus();settle(0.3)
     let field=w.firstResponder as? NSTextView;want(field != nil,"the search field has focus",w.firstResponder as Any)

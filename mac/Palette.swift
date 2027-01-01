@@ -46,7 +46,8 @@ extension Delegate {
             }
         }
         for top in NSApp.mainMenu?.items ?? [] {if let m=top.submenu {walk(m,top.title,false)}}
-        guard player.ready && !player.askID else{return all}   // the client ID screen covers the pages
+        let named=Set(all.map{$0.title});later+=Settings.choices().filter{!named.contains($0.title)}
+        guard player.ready && !player.askID else{return all+later}   // the client ID screen covers the pages
         for (op,kind,name) in [("lists","playlist","Playlist"),("albums","album","Album")] {
             for s in player.library.rows[op] ?? [] {
                 all.append(Choice(s.title,tr(name)+(s.artist.isEmpty ? "":" • "+s.artist)){[self] in

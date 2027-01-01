@@ -44,6 +44,7 @@ final class Engine {
             try? FileManager.default.removeItem(at:port)
             proc.executableURL=binary
             proc.arguments=["--device-name",Self.deviceName,"--data-dir",data.path,"--cache-dir",cache.path,"--cache-size","512","--initial-volume",String(volume),"--ws","127.0.0.1:0"]
+            proc.environment=ProcessInfo.processInfo.environment.merging(["MallocSpaceEfficient":"1"]){$1}   // as in Info.plist: less memory for a little more work
             proc.standardInput=FileHandle.nullDevice
             proc.standardOutput=FileHandle.nullDevice
             proc.standardError=FileHandle.nullDevice

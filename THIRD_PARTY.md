@@ -1,6 +1,6 @@
 # Third-party notices
 
-Faster Spotify's interface follows Spotifast (https://github.com/crmne/spotifast), and parts of its code are adapted from it. Many texts in mac/lang are the wording of its translators, the Spotifast contributors (assets/i18n/*.po); mac/lang/from-spotifast.txt lists which. All under this license:
+Faster Spotify's interface follows Spotifast (https://github.com/crmne/spotifast), and parts of its code are adapted from it: among them mac/Skin.swift, mac/SkinFace.swift and mac/SkinWindow.swift, from its src/skin/ and src/ui/winamp/ (where each picture lies in a classic Winamp skin, how its text files are read, and what its buttons do). The built-in skin in mac/SkinArt.swift is our own; no skin of Spotifast's, of Winamp's or of anybody else's is in the app. Many texts in mac/lang are the wording of its translators, the Spotifast contributors (assets/i18n/*.po); mac/lang/from-spotifast.txt lists which. Settings, the menu-bar item, starting at login and the faster-spotify command follow docs/_guide/using-spotifast.md, src/mac_links.rs and packaging/macos/autostart.plist. All under this license:
 
 MIT License
 

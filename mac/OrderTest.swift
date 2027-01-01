@@ -44,7 +44,7 @@ func testOrder(_ p:Player,_ view:NSView,_ capture:(String)->Void){
         case "saved":let ids=value.split(separator:",");want(ids.count<=40,"asked about \(ids.count)");d=["saved":ids.map{k in lists["liked"]!.contains{$0["id"] as! String==String(k)}}] as Object
         case "plMove":let a=Int(v[1])!,b=Int(v[2])!;want(ids(v[0])[a]==v[3],"moves the wrong song");let s=lists[v[0]]!.remove(at:a);lists[v[0]]!.insert(s,at:b>a ? b-1:b)
         case "plRemove":lists[v[0]]!.removeAll{$0["id"] as! String==v[1]}
-        case "plAdd":lists[v[0]]!.insert(all0[v[1]]!,at:v.count>2 ? Int(v[2])!:lists[v[0]]!.count)
+        case "plAdd":lists[v[0]]!.insert(contentsOf:v[1].split(separator:",").map{all0[String($0)]!},at:v.count>2 ? Int(v[2])!:lists[v[0]]!.count)
         case "about":d=["id":value,"name":"Found it","kind":"playlist","owner":["Ola"]] as Object
         case "album":d=["more":false,"items":make(3),"album":["id":v[0],"name":"Linked","kind":"album"]] as Object
         case "lists","albums","search","recent":d=[Object]()

@@ -11,9 +11,12 @@ final class Mini:NSPanel {
         self.p=p
         super.init(contentRect:NSRect(origin:.zero,size:Self.size),styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:true)
         level = .floating;isOpaque=false;backgroundColor = .clear;hasShadow=false
-        hidesOnDeactivate=false;isReleasedWhenClosed=false;animationBehavior = .none
+        hidesOnDeactivate=false;isReleasedWhenClosed=false;allowsToolTipsWhenApplicationIsInactive=true;animationBehavior = .none
         collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary,.stationary,.ignoresCycle]
         title=tr("Mini Player");conceal(self)
+        #if SKINS
+        registerForDraggedTypes([.fileURL]);delegate=SkinDrop.shared
+        #endif
         p.$mini.combineLatest(p.$ready).receive(on:DispatchQueue.main).sink{[weak self] on,ready in self?.update(on && ready)}.store(in:&watch)
         NotificationCenter.default.publisher(for:NSWindow.didMoveNotification,object:self).sink{[weak self] _ in
             guard let self,self.isVisible,!p.mock else{return}
@@ -25,7 +28,12 @@ final class Mini:NSPanel {
     }
     override var canBecomeKey:Bool {false}
     override var canBecomeMain:Bool {false}
+    /// The choice of a skin changed.
+    func again(){update(p.mini && p.ready)}
     private func update(_ show:Bool){
+        #if SKINS
+        let show=Skins.take(show)   // false when a skin is worn instead of the glass
+        #endif
         guard show != isVisible else{return}
         if show {
             if contentView is MiniHost == false {contentView=MiniHost(rootView:MiniView(p:p))}
@@ -71,7 +79,7 @@ struct MiniView:View {
     @ObservedObject var p:Player
     func button(_ name:String,_ title:String,_ size:CGFloat=14,action:@escaping ()->Void)->some View {
         Button(action:action){Image(systemName:name).font(.system(size:size,weight:.semibold)).frame(width:30,height:34).contentShape(Rectangle())}
-            .buttonStyle(.plain).accessibilityLabel(tr(title))
+            .buttonStyle(.plain).help(tr(title)).accessibilityLabel(tr(title))
     }
     var body:some View {
         HStack(spacing:4){

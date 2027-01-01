@@ -79,6 +79,30 @@ for(int \(…)=0;\(…)<1;\(…)=\(…))
 the graphics processor could not draw it
 it is too slow to draw
 it could not be compiled
-id,name,images,collaborative,owner(id,display_name)
+id,name,description,public,images,collaborative,owner(id,display_name)
 SIDE
 [ ] needs a plain number
+Graphite
+NSInitialToolTipDelay
+local.benjaminx.Needle.login.plist
+Accept
+application/vnd.github+json
+THIRD_PARTY
+sudo mkdir -p /usr/local/bin && sudo ln -sf '
+/Contents/Helpers/faster-spotify' /usr/local/bin/faster-spotify
+# What the faster-spotify command answers. It speaks English, like its --help in remote.c.
+no answer from Spotify
+no command
+\(…) does not take that. See faster-spotify --help
+unknown command. See faster-spotify --help
+not signed in to Spotify
+nothing is playing
+no song is playing
+this sign-in cannot like songs
+not a Spotify address that can be played
+nothing found for “\(…)”
+  (paused)
+[text]
+TYPE
+local.benjaminx.Needle
+MallocSpaceEfficient

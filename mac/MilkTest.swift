@@ -150,7 +150,7 @@ func runMilkTest()->Never {
     print(String(format:"     search among 9,795: %.1f ms",took));check(took<30,"search keeps up with typing",took)
 
     // The whole of it, with the real helper
-    let m=Milk(box.appendingPathComponent("milk"),parcels(tree),library:lib,defaults)
+    let m=Milk(box.appendingPathComponent("milk"),parcels(tree),library:lib,defaults);m.saving={false}   // whatever this Mac is set to
     var clock=0.0,sound=Float(0.5),shown:IOSurfaceRef?,asks=0,runs=[Bool]()
     m.show={shown=$0};m.run={runs.append($0)};m.size=CGSize(width:321,height:201);m.patience=1.5;m.linger=0.3;m.seconds=1000;m.steady=5
     m.hear={since in asks+=1;return (since == .max ? 100:since+800,since == .max ? []:[Float](repeating:sound,count:800))}
@@ -183,6 +183,7 @@ func runMilkTest()->Never {
     print(String(format:"     helper with the stand-in at 1080p: %.1f MB, %.2f ms a picture",Double(m.helper!.bytes)/1e6,Double(m.micros)/1000));m.size=CGSize(width:320,height:200)
     // Pace
     var before=m.drawn;for _ in 0..<240 {clock+=1/240;m.tick(clock);_=wait(1){m.helper?.busy != true}};check((56...62).contains(m.drawn-before),"a 240 Hz screen still gets 60 a second",m.drawn-before)
+    m.saving={true};check(m.fps==30,"half as many in Low Power Mode",m.fps);m.saving={false}
     defaults.set(30,forKey:"milkFPS");before=m.drawn;for _ in 0..<120 {clock+=1/120;m.tick(clock);_=wait(1){m.helper?.busy != true}};check((28...31).contains(m.drawn-before),"or 30, if set",m.drawn-before);defaults.removeObject(forKey:"milkFPS")
     before=asks;m.tick(clock+1);m.tick(clock+2);m.tick(clock+3);check(asks==before+1,"it never asks for a second picture before the first is there",asks-before);clock+=3;_=wait{m.helper?.busy != true}
     // Nothing while hidden or paused, and the helper goes
@@ -196,7 +197,7 @@ func runMilkTest()->Never {
     m.seconds=1;pick("Green");_=frame();let start=m.name;var changed=0.0;while m.name==start && changed<200 {_=frame();changed+=1};check((55...64).contains(changed),"another preset after its time",changed)
     pick("Green");_=frame();m.lock();let kept=m.name;for _ in 0..<150 {_=frame()};check(m.name==kept,"a locked preset stays",m.name);m.lock();m.seconds=1000
     func press(_ c:String,_ code:UInt16=0,_ flags:NSEvent.ModifierFlags=[],held:Bool=false)->Bool {m.key(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,windowNumber:0,context:nil,characters:c,charactersIgnoringModifiers:c,isARepeat:held,keyCode:code)!)}
-    check(press("n") && m.name != kept && press("p") && m.name==kept && press("x") && m.name != kept && press("f") && m.starred && press("f") && !m.starred && press("k") && m.locked && press("k") && !m.locked,"keys: next, previous, random, favourite, keep",m.name)
+    check(press("n") && m.name != kept && press("p") && m.name==kept && press("x") && m.name != kept && press("d") && m.starred && press("d") && !m.starred && !press("f") && press("k") && m.locked && press("k") && !m.locked,"keys: next, previous, random, favourite, keep",m.name)
     let held=m.name;check(press("n",held:true) && m.name==held,"a key held down changes no more");check(!press("l") && !press("r") && !press("n",0,.command) && !press("q"),"L, R and the rest stay with the app")
     check(press("f",3,.command) && m.listing,"Command F opens the search");m.presets.search("green");check(press("",36) && m.name=="Green" && press("",125) && m.presets.at==0,"Return plays the first found",m.name)
     check(!m.key(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:0,windowNumber:0,context:nil,characters:"n",charactersIgnoringModifiers:"n",isARepeat:false,keyCode:45)!,typing:true) && m.name=="Green","letters typed into the search are only letters",m.name);check(press("",53) && !m.listing && m.presets.query=="" && !press("",53),"Escape closes the search, then it is the visualizer's")
@@ -249,7 +250,7 @@ func runMilkTest()->Never {
     // In the visualizer: picked like any style, asked first, told when to rest, gone when closed
     let p=player,v=Visual(p,defaults),sounds=Sound(p,FakeSound(),defaults),kept2=Visual.others;v.folder=box.appendingPathComponent("styles")
     var calm=false,visible=true;v.window={nil};v.seen={visible};v.calmly={calm};v.spoken={false};v.listen={sounds};p.ready=true;p.playing=true
-    let mine=Milk(box.appendingPathComponent("host"),parcels(tree),library:lib,defaults);mine.linger=0.3;mine.size=CGSize(width:320,height:200);Visual.others=[Milk.other(mine)];defer{Visual.others=kept2}
+    let mine=Milk(box.appendingPathComponent("host"),parcels(tree),library:lib,defaults);mine.saving={false};mine.linger=0.3;mine.size=CGSize(width:320,height:200);Visual.others=[Milk.other(mine)];defer{Visual.others=kept2}
     func hit(_ c:String,_ code:UInt16=0,_ flags:NSEvent.ModifierFlags=[])->Bool {v.key(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:flags,timestamp:0,windowNumber:0,context:nil,characters:c,charactersIgnoringModifiers:c,isARepeat:false,keyCode:code)!)}
     func choose(){v.pick(v.styles.first{$0.id==Milk.id}!)}
     v.show()

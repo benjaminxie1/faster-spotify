@@ -325,7 +325,7 @@ final class Web {
 
     // MARK: Operations. Same names and replies as the helper this replaced.
     private static let writes:Set=["track","episode","list","resume","pause","next","previous","volume","shuffle","repeat","seek","add","addOn","output"]
-    private static let changes:Set=["like","unlike","plAdd","plRemove","plMove","plCreate","plRename"]   // in order too, but never in the way of the player
+    private static let changes:Set=["like","unlike","plAdd","plRemove","plMove","plCreate","plRename","plEdit","follow","unfollow"]   // in order too, but never in the way of the player
     func ask(_ op:String,_ value:String,_ done:@escaping (Object)->Void){
         let mine=epoch,library=Self.changes.contains(op),write=library || Self.writes.contains(op),before=library ? lastEdit:lastWrite
         let job=Task{@MainActor in
@@ -349,10 +349,22 @@ final class Web {
             func found(_ k:String)->[Any] {(r[k] as? Object)?["items"] as? [Any] ?? []}
             let songs=found("tracks").compactMap(Self.track),shows=found("shows").compactMap{Self.row($0,"show")},episodes=found("episodes").compactMap{Self.episode($0)}
             return shows.isEmpty && episodes.isEmpty ? songs:["songs":songs,"shows":shows,"episodes":episodes] as Object
+        case "find":   // "kind:words": the best match, for the faster-spotify command
+            let part=value.split(separator:":",maxSplits:1).map(String.init);guard part.count==2,["track","album","artist","playlist"].contains(part[0]) else{throw WebError(text:Self.failed)}
+            let all=Self.list((try await get("search",["q":part[1],"type":part[0],"limit":"5"])[part[0]+"s"] as? Object)?["items"])
+            return Array(all.compactMap{part[0]=="track" ? Self.track($0):part[0]=="playlist" ? playlist($0):Self.row($0,part[0])}.prefix(1))
         case "recent":
             let r=try await get("me/player/recently-played",["limit":"50"])
             var names=Set<String>()
             return Self.list(r["items"]).compactMap{Self.track($0["track"])}.filter{names.insert($0["name"] as? String ?? "").inserted}
+        case "contexts":   // when which list last played, as far as Spotify tells
+            var last=[String:Int]()
+            for o in Self.list(try await get("me/player/recently-played",["limit":"50"])["items"]) {
+                let at=when(o["played_at"] as? String),album=((o["track"] as? Object)?["album"] as? Object)?["id"] as? String
+                for k in [((o["context"] as? Object)?["uri"] as? String)?.split(separator:":").suffix(2).joined(separator:":"),album.map{"album:"+$0}] {if let k {last[k]=max(last[k] ?? 0,at)}}
+            }
+            return last
+        case "news":return try await news()
         case "liked":
             let r=try await get("me/tracks",["limit":"50","offset":value])
             return Self.whole(r,Self.list(r["items"]).compactMap{o in var t=Self.track(o["track"]);t?["added_at"]=o["added_at"];return t})
@@ -376,15 +388,15 @@ final class Web {
             return all.map{owned($0,id)}
         case "about":
             let id=try Self.id(value[...])
-            guard let row=playlist(try await get("playlists/"+id,["fields":"id,name,images,collaborative,owner(id,display_name)"])) else{throw WebError(text:Self.failed)}
+            guard let row=playlist(try await get("playlists/"+id,["fields":"id,name,description,public,images,collaborative,owner(id,display_name)"])) else{throw WebError(text:Self.failed)}
             return owned(row,await user())
         case "albums":
             let r=try await get("me/albums",["limit":"50","offset":value])
-            return ["more":r["next"] is String,"items":Self.list(r["items"]).compactMap{Self.row($0["album"],"album")}] as Object
+            return ["more":r["next"] is String,"items":Self.list(r["items"]).compactMap{Self.saved($0,"album")}] as Object
         case "album":return try await album(value)
         case "shows":
             let r=try await get("me/shows",["limit":"50","offset":value])
-            return ["more":r["next"] is String,"items":Self.list(r["items"]).compactMap{Self.row($0["show"],"show")}] as Object
+            return ["more":r["next"] is String,"items":Self.list(r["items"]).compactMap{Self.saved($0,"show")}] as Object
         case "show":return try await show(value)
         case "artist":return try await artist(Self.id(value[...]))
         case "saved":return ["saved":try await liked(value.split(separator:",").map{try Self.id($0)})] as Object
@@ -414,6 +426,7 @@ final class Web {
         guard let id=p["id"] as? String,let name=p["name"] as? String else{return nil}
         let owner=p["owner"] as? Object,who=owner?["display_name"] as? String ?? ""
         var o:Object=["id":id,"name":name,"kind":"playlist","owner":[who]]
+        o["detail"]=p["description"] as? String;o["public"]=p["public"] as? Bool
         o["by"]=owner?["id"] as? String;o["shared"]=p["collaborative"] as? Bool
         if let by=o["by"] as? String,!who.isEmpty {people[by]=who}
         o["artwork"]=Self.picture(p["images"]);return o
@@ -453,6 +466,14 @@ final class Web {
         let all=Self.list(r["items"]).compactMap{Self.episode($0,of:row)}.enumerated()
         return ["more":r["next"] is String,"show":row,"items":all.sorted{day($0.element)==day($1.element) ? $0.offset<$1.offset:day($0.element)>day($1.element)}.map{$0.element}]
     }
+    /// The newest episodes of the podcasts saved last. One podcast that fails does not take the others along.
+    @MainActor private func news(now:Date=Date()) async throws->[Object] {
+        let shows=Self.list(try await get("me/shows",["limit":"8","offset":"0"])["items"]).compactMap{Self.row($0["show"],"show")}
+        let jobs=shows.map{s in (s,Task{@MainActor in Parsed(value:try await get("shows/\(Self.id((s["id"] as? String).map{$0[...]}))/episodes",["limit":"3","offset":"0"]))})}
+        let since=ISO8601DateFormatter().string(from:now-30*86400).prefix(10);var all=[Object]()
+        for (s,j) in jobs {all+=Self.list((try? await j.value.value as? Object)?["items"]).compactMap{Self.episode($0,of:s)}.filter{($0["date"] as? String ?? "")>=since}}
+        return Array(all.enumerated().sorted{let a=$0.element["date"] as? String ?? "",b=$1.element["date"] as? String ?? "";return a==b ? $0.offset<$1.offset:a>b}.map{$0.element}.prefix(12))
+    }
     @MainActor private func artist(_ id:String) async throws->Object {
         func page(_ n:Int)->Task<Parsed,Error> {Task{@MainActor in Parsed(value:try await get("artists/\(id)/albums",["include_groups":"album,single","limit":"10","offset":String(n*10)]))}}
         let start=page(0)
@@ -478,7 +499,7 @@ final class Web {
     }
     @MainActor private func change(_ op:String,_ value:String) async throws->Any {
         guard canEdit else{throw WebError(text:"This sign-in can’t change your library.",status:403)}
-        let part=value.split(separator:":",maxSplits:op=="plRename" ? 1:op=="plMove" ? 3:2,omittingEmptySubsequences:false)
+        let part=value.split(separator:":",maxSplits:op=="plRename" || op=="plEdit" ? 1:op=="plMove" ? 3:2,omittingEmptySubsequences:false)
         func name(_ s:Substring?) throws->String {
             let n=(s ?? "").trimmingCharacters(in:.whitespacesAndNewlines)
             guard !n.isEmpty else{throw WebError(text:"Give the playlist a name.")}
@@ -490,33 +511,46 @@ final class Web {
             row["owner"]=[(p?["owner"] as? Object)?["display_name"] as? String ?? ""];row["own"]=true;row["mine"]=true
             return row
         }
-        let id=try Self.id(part.first),items="playlists/\(id)/items"
-        func song() throws->String {"spotify:track:"+(try Self.id(part.count==2 || op=="plAdd" && part.count==3 ? part[1]:nil))}
-        switch op {
-        case "like","unlike":
+        /// One ID, or several with commas between them, up to what one request takes.
+        func ids(_ text:Substring?,_ most:Int) throws->[String] {
+            let all=try (text ?? "").split(separator:",",omittingEmptySubsequences:false).map{try Self.id($0)}
+            guard all.count<=most else{throw WebError(text:Self.failed)}
+            return all
+        }
+        if op=="like" || op=="unlike" {
             guard part.count==1 else{throw WebError(text:Self.failed)}
-            _=try await call(op=="like" ? "PUT":"DELETE","me/library",["uris":"spotify:track:"+id])
+            _=try await call(op=="like" ? "PUT":"DELETE","me/library",["uris":try ids(part.first,40).map{"spotify:track:"+$0}.joined(separator:",")]);return NSNull()
+        }
+        let id=try Self.id(part.first),items="playlists/\(id)/items"
+        func songs() throws->[String] {try ids(part.count==2 || op=="plAdd" && part.count==3 ? part[1]:nil,100).map{"spotify:track:"+$0}}
+        switch op {
+        case "follow","unfollow":_=try await call(op=="follow" ? "PUT":"DELETE","me/library",["uris":"spotify:playlist:"+id])
+        case "plEdit":   // only what changed is sent
+            guard part.count==2,var new=(try? JSONSerialization.jsonObject(with:Data(part[1].utf8))) as? Object else{throw WebError(text:Self.failed)}
+            if let n=new["name"] as? String {new["name"]=try name(n[...])}
+            _=try await call("PUT","playlists/\(id)",[:],new)
         case "plAdd":
-            var body:Object=["uris":[try song()]]
+            var body:Object=["uris":try songs()]
             if part.count==3 {
                 guard let at=Int(part[2]),at>=0 else{throw WebError(text:Self.failed)}
                 body["position"]=at
             }
             _=try await call("POST",items,[:],body)
-        case "plRemove":_=try await call("DELETE",items,[:],["items":[["uri":song()]]])
+        case "plRemove":_=try await call("DELETE",items,[:],["items":songs().map{["uri":$0]}])
         case "plRename":_=try await call("PUT","playlists/\(id)",[:],["name":name(part.count>1 ? part[1]:nil)])
         default:
             guard part.count==3 || part.count==4,let from=Int(part[1]),let to=Int(part[2]),from>=0,to>=0 else{throw WebError(text:Self.failed)}
+            let moved=part.count==4 ? try ids(part[3],50):[""]   // songs that stand together move as one
             if part.count==4 {   // positions are only right while nobody else has changed the playlist
                 func right() async throws->Bool {
-                    let r=try await get(items,["limit":"1","offset":"\(from)"]),o=Self.list(r["items"]).first
-                    return Self.track(o?["item"] ?? o?["track"])?["id"] as? String==String(part[3])
+                    let r=try await get(items,["limit":String(moved.count),"offset":"\(from)"])
+                    return Self.list(r["items"]).map{Self.track($0["item"] ?? $0["track"])?["id"] as? String}==moved
                 }
                 var ok=try await right()
                 if !ok {try await Task.sleep(nanoseconds:600_000_000);ok=try await right()}   // Spotify may still answer with the order from before our last change
                 guard ok else{throw WebError(text:"This playlist was changed somewhere else, so nothing was moved. Try again.")}
             }
-            _=try await call("PUT",items,[:],["range_start":from,"insert_before":to,"range_length":1])
+            _=try await call("PUT",items,[:],["range_start":from,"insert_before":to,"range_length":moved.count])
         }
         return NSNull()
     }
@@ -618,8 +652,12 @@ final class Web {
             r["detail"]=o["description"] as? String
             if let n=(o["total_episodes"] as? NSNumber)?.intValue {r["owner"]=[tr("%lld episodes",n)]}
         }
-        if kind=="album" {r["artists"]=list(o["artists"]).map{["name":$0["name"] as? String ?? "","id":$0["id"] as? String ?? ""]}}
+        if kind=="album" {r["date"]=o["release_date"] as? String;r["artists"]=list(o["artists"]).map{["name":$0["name"] as? String ?? "","id":$0["id"] as? String ?? ""]}}
         return r
+    }
+    private static func saved(_ o:Object,_ kind:String)->Object? {
+        guard var r=row(o[kind],kind) else{return nil}
+        r["added_at"]=o["added_at"] as? String;return r
     }
     /// The smallest picture that is still sharp in a row.
     private static func picture(_ images:Any?)->String? {

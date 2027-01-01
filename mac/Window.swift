@@ -4,7 +4,10 @@ import ImageIO
 
 // Short names for DESIGN.md's colours; the rest of the look is in Theme.swift.
 var accent:Color {Ink.accent}
-let panel=Ink.panel,ground=Ink.window,line=Ink.outline,soft=Ink.second
+var panel:Color {Ink.panel}
+var ground:Color {Ink.window}
+var line:Color {Ink.outline}
+var soft:Color {Ink.second}
 var sideWidth:CGFloat {player.slim ? 76:240}
 let queueWidth:CGFloat=280
 /// One set of timings: panels glide, things fade, hovers are quick.
@@ -101,16 +104,23 @@ struct SongRow:View,Equatable {
     let i:Int,s:Song,number:Int
     let current:Bool,playing:Bool,selected:Bool,hovered:Bool,lists:Bool,fit:Columns,still:Bool
     static var drawn=0   // for the tests
+    var group=0   // how many songs are selected with it, when it is one of several
     let edit:RowEdit?
     @Binding var hover:Int?
     let unfocus:()->Void
     nonisolated static func ==(a:Self,b:Self)->Bool {
         a.i==b.i && a.s==b.s && a.number==b.number && a.current==b.current && a.playing==b.playing && a.selected==b.selected && a.hovered==b.hovered
-            && a.lists==b.lists && a.fit==b.fit && a.still==b.still && a.edit==b.edit
+            && a.lists==b.lists && a.fit==b.fit && a.still==b.still && a.edit==b.edit && a.group==b.group
     }
     func play(){p.play(s,i)}
     var spoken:String {
         ([s.title,s.artist]+(lists ? []:[s.album,stamp(s.seconds),fit.by>0 && !s.by.isEmpty ? tr("added by %@",s.by):"",fit.date>0 && s.added>0 ? tr("added %@",addedText(s.added)):""])).filter{!$0.isEmpty}.joined(separator:", ")
+    }
+    var low:Bool {!lists && Look.shared.compact}   // one line, without a cover
+    var tall:CGFloat {lists ? Size.tall:Size.row}
+    @ViewBuilder private var names:some View {
+        Text(s.title).font(Face.row).foregroundStyle(current ? accent:Ink.text).layoutPriority(low ? 1:0)
+        if !s.artist.isEmpty {Group{if hovered && !lists {ArtistLinks(p:p,s:s)}else{Text(s.artist)}}.font(Face.second).foregroundStyle(soft)}   // links only under the mouse
     }
     var body:some View {
         let _=Self.drawn+=1
@@ -120,29 +130,29 @@ struct SongRow:View,Equatable {
                     if hovered {Image(systemName:playing ? "pause.fill":s.kind=="show" ? "chevron.right":"play.fill").font(.system(size:14)).foregroundStyle(Ink.text)}
                     else if playing {Image(systemName:"waveform").font(.system(size:15)).foregroundStyle(accent)}
                     else {Text(String(number)).font(.system(size:14)).monospacedDigit().foregroundStyle(current ? accent:soft)}
-                }.frame(width:Columns.number,height:Size.row).contentShape(Rectangle())
+                }.frame(width:Columns.number,height:tall).contentShape(Rectangle())
             }.buttonStyle(.plain).help(playing ? "Pause":s.kind=="show" ? "Open":"Play")
             HStack(spacing:0){
-                    if !fit.plain {Cover(song:s,size:40).padding(.leading,2).frame(width:Columns.cover,alignment:.leading)}
-                    VStack(alignment:.leading,spacing:2){
-                        Text(s.title).font(Face.row).foregroundStyle(current ? accent:Ink.text)
-                        if !s.artist.isEmpty {Group{if hovered && !lists {ArtistLinks(p:p,s:s)}else{Text(s.artist)}}.font(Face.second).foregroundStyle(soft)}   // links only under the mouse
-                    }.lineLimit(1).padding(.trailing,12).frame(maxWidth:.infinity,alignment:.leading)
+                    if !fit.plain && !low {Cover(song:s,size:40).padding(.leading,2).frame(width:52,alignment:.leading)}
+                    Group{if low {HStack(alignment:.firstTextBaseline,spacing:10){names}} else {VStack(alignment:.leading,spacing:2){names}}}
+                        .lineLimit(1).padding(.trailing,12).frame(maxWidth:.infinity,alignment:.leading)
                     if !lists && fit.album>0 {
                         Group{if hovered {AlbumLink(p:p,s:s,text:s.album)}else{Text(s.album)}}.font(Face.second).foregroundStyle(soft).lineLimit(1).padding(.trailing,12).frame(width:fit.album,alignment:.leading)
                     }
                     if fit.by>0 {Text(s.by).font(Face.second).foregroundStyle(soft).lineLimit(1).padding(.trailing,12).frame(width:fit.by,alignment:.leading)}
                     if fit.date>0 {Text(addedText(s.added)).font(Face.second).foregroundStyle(soft).lineLimit(1).frame(width:fit.date,alignment:.leading)}
-                }.frame(height:Size.row).contentShape(Rectangle())
-            .onTapGesture(count:2){if !lists{play()}}
+                }.frame(height:tall).contentShape(Rectangle())
+            .onTapGesture(count:2){if !lists && p.picks.flags().intersection([.command,.shift]).isEmpty{play()}}
             .simultaneousGesture(TapGesture().onEnded{
                 unfocus()
-                if lists {p.open(s)}else{p.selected=i}
+                if lists {p.open(s)}else{p.picks.click(i)}
             })
             .contextMenu{
+                if group>1 {PickMenu(p:p,n:group,own:edit?.own==true)} else {
                 Button(s.kind=="show" ? "Open":"Play"){play()}
                 if !lists {if s.queues {Button("Add to queue"){p.send("add",s.entry)}};if let edit {RowMenu(r:edit,i:i,s:s)}}
-                GoTo(p:p,s:s)
+                GoTo(p:p,s:s);CopyDetails(p:p,s:s)
+                }
             }
             if !lists && !fit.tight {
                 if fit.heart>0 {
@@ -156,6 +166,7 @@ struct SongRow:View,Equatable {
         .accessibilityAddTraits(selected ? [.isButton,.isSelected]:.isButton)
         .accessibilityAction{if let n=p.row(of:s,i) {p.selected=n;p.enter()}}
         .accessibilityActions{
+            if group>1 {PickMenu(p:p,n:group,own:edit?.own==true,spoken:true)}
             if lists {Button(s.kind=="show" ? "Open":"Play"){play()}}
             else {if s.queues {Button("Add to queue"){if p.canQueue(i) {p.send("add",s.entry)}}};if let edit {RowMenu(r:edit,i:i,s:s,spoken:true)}}
             GoTo(p:p,s:s)
@@ -171,6 +182,7 @@ struct MenuRow:ButtonStyle {
     func makeBody(configuration c:Configuration)->some View {Row(c:c)}
 }
 struct Panel:View {
+    @ObservedObject var look=Look.shared   // see Tinted
     @ObservedObject var p:Player
     @Environment(\.accessibilityReduceMotion) var still
     @State var width:CGFloat=910
@@ -183,7 +195,7 @@ struct Panel:View {
     @State var hover:Int?
     @State var picker=false
     var pageTitle:String {(p.section=="playlist" ? p.playlist:p.about)?.title ?? (p.section=="home" ? greeting():tr(place(p.section).title))}
-    var pages:Bool {["liked","playlist","albums","album","shows","show"].contains(p.section)}
+    var pages:Bool {["history","liked","playlist","albums","album","shows","show"].contains(p.section)}
     var bar:some View {
         HStack(spacing:8){
             NavButton(name:"sidebar.left",title:p.slim ? "Open library  ⌃⌘S":"Close library  ⌃⌘S"){p.slim.toggle()}
@@ -198,6 +210,7 @@ struct Panel:View {
             }.padding(.horizontal,12).frame(height:34).background(Ink.surface,in:Capsule(style:.circular)).overlay{if focus {Capsule(style:.circular).strokeBorder(Ink.active)}}.frame(maxWidth:searchWidth).padding(.leading,8)
             Spacer(minLength:0)
             SleepBadge(s:sleeper)
+            UpdateBadge(u:updates,wide:room>620)
             if !p.thisMac && !p.targetID.isEmpty && !p.local {
                 Button{p.listDevices();picker=true}label:{
                     HStack(spacing:5){Image(systemName:"hifispeaker").font(.system(size:12));if room>620 {Text(p.playingOn).font(.system(size:12.5,weight:.medium)).lineLimit(1)}}
@@ -245,20 +258,21 @@ struct Panel:View {
     @ViewBuilder var heading:some View {
         if headed {
             let own=p.section=="liked" ? nil:p.playlist
-            PageHeader(cover:own,round:p.section=="artist",kind:p.section=="liked" ? "Playlist":place(p.section).title,room:room,
+            PageHeader(cover:own,round:p.section=="artist",kind:p.section=="liked" ? "Playlist":place(p.section).title,room:room,touch:p,
                        title:{if let e=p.edit,e.own {ListTitle(e:e,title:pageTitle,renaming:e.renaming,mine:e.mine)} else {Text(pageTitle).accessibilityAddTraits(.isHeader)}},
                        about:{
-                if p.section=="album",let a=p.about {HStack(spacing:0){ArtistLinks(p:p,s:a).fontWeight(.semibold).foregroundStyle(Ink.text);if !count.isEmpty {Text((a.artist.isEmpty ? "":" • ")+count)}}}
+                if p.section=="album",let a=p.about {HStack(spacing:0){ArtistLinks(p:p,s:a).fontWeight(.semibold).foregroundStyle(Ink.text);if !a.year.isEmpty {if !a.artist.isEmpty {Text(" • ")};Text(a.year).help(a.released).accessibilityLabel(a.released)};if !count.isEmpty {Text((a.artist.isEmpty && a.year.isEmpty ? "":" • ")+count)}}}
                 else if p.section=="show" {Text(p.about?.artist ?? "")}
                 else if p.section != "artist" {Text([own?.artist ?? "",count].filter{!$0.isEmpty}.joined(separator:" • "))}
             }){
                 if let play=p.playPage {playDot(56,play)}
-                if p.section != "show" {icon("shuffle","Shuffle",p.shuffle,size:21){p.send("shuffle",String(!p.shuffle))}}
+                if p.section != "show" {icon("shuffle","Shuffle  ⌃⌘H",p.shuffle,size:21){p.send("shuffle",String(!p.shuffle))}}
                 Spacer()
+                if p.section=="playlist",let own {ListMore(p:p,s:own)}
                 if p.order.here {ListTools(o:p.order)}
                 turns
             }
-            if p.section=="show",let text=p.about?.detail,!text.isEmpty {About(text:text)}
+            if p.section=="show" || p.section=="playlist",let text=p.playlist?.detail,!text.isEmpty {About(Blurb.text(text)).id(text).environment(\.openURL,OpenURLAction{p.openLink($0);return .handled})}
         }else{
             HStack(spacing:10) {
                 Text(pageTitle).font(Face.greeting).tracking(-0.5).lineLimit(1).foregroundStyle(Ink.text).accessibilityAddTraits(.isHeader)
@@ -266,19 +280,20 @@ struct Panel:View {
                 turns
                 if let play=p.playPage {playDot(40,play)}
             }.padding(.horizontal,Size.page).padding(.top,14).padding(.bottom,p.section=="home" ? 12:18)
+            if p.section=="recent" || p.section=="history" {DiaryHead(p:p,d:p.diary,section:p.section)}
             if filePages.contains(p.section) {FilesHead(p:p,f:p.files,section:p.section)}
         }
     }
     @ViewBuilder func row(_ i:Int,_ s:Song,_ fit:Columns)->some View {
         let current=p.now?.key==s.key
         if s.kind=="episode" {EpisodeRow(p:p,i:i,s:s,current:current,playing:current && p.playing,selected:i==p.selected,hovered:i==hover,show:p.section != "show",still:still,hover:$hover,unfocus:{focus=false}).equatable()}
-        else {SongRow(p:p,i:i,s:s,number:i+1+(pages ? p.offset:0),current:current,playing:current && p.playing,selected:i==p.selected,hovered:i==hover,
-                lists:shelves.contains(p.section),fit:fit,still:still,
+        else {SongRow(p:p,i:i,s:s,number:i+1+(pages ? p.offset:0),current:current,playing:current && p.playing,selected:i==p.selected || p.picks.has(s),hovered:i==hover,
+                lists:shelves.contains(p.section),fit:fit,still:still,group:p.picks.has(s) ? p.picks.count:0,
                 edit:s.kind=="track" ? p.edit.map{RowEdit(e:$0,liked:$0.liked(s.key),own:$0.own,lists:$0.listsVersion,list:p.playlist?.key ?? "")}:nil,hover:$hover,unfocus:{focus=false}).equatable()}
     }
     @ViewBuilder var pageState:some View {
         if p.order.on && !p.busy && p.pageError.isEmpty {EmptyState(symbol:"magnifyingglass",title:p.order.needle.isEmpty ? place(p.section).empty:"No songs found",text:p.order.needle.isEmpty ? "":tr("Nothing in this list matches “%@”.",p.order.needle))}
-        else if p.busy {if p.section=="home" || p.section=="artist" {Waiting().padding(.top,48)} else {SkeletonRows(height:p.section=="show" ? EpisodeRow.height:Size.row)}}
+        else if p.busy {if p.section=="home" || p.section=="artist" {Waiting().padding(.top,48)} else {SkeletonRows(height:p.section=="show" ? EpisodeRow.height:shelves.contains(p.section) ? Size.tall:Size.row)}}
         else if !p.pageError.isEmpty {ErrorState(text:p.pageError){p.load(force:true)}}
         else {let a=place(p.section);EmptyState(symbol:a.symbol,title:a.empty,text:a.hint)}
     }
@@ -303,7 +318,7 @@ struct Panel:View {
                                     if p.order.here {OrderHead(o:p.order,fit:fit)} else if !shelves.contains(p.section) && p.section != "show" {TableHead(fit:fit)}
                                     LazyVStack(spacing:0){
                                         ForEach(rows.indices,id:\.self){i in row(i,rows[i],fit).id(i).onAppear{p.order.saw(i)}}   // numbers, not pairs: the list may be thousands long
-                                    }.modifier(Reorder(e:p.edit.flatMap{$0.own ? $0:nil}))
+                                    }.modifier(Reorder(p:p,e:p.edit.flatMap{$0.own ? $0:nil}))
                                 }.padding(.horizontal,Size.page).padding(.bottom,Size.page)
                             }
                         }.allowsHitTesting(!p.stale)
@@ -355,7 +370,7 @@ struct Panel:View {
                 ArtistLinks(p:p,s:s).font(Face.second).foregroundStyle(soft)
             }.lineLimit(1).frame(maxWidth:.infinity,alignment:.leading)
             if s.seconds>0 {Text(stamp(s.seconds)).font(Face.second).monospacedDigit().foregroundStyle(soft)}
-        }.padding(.horizontal,8).frame(height:Size.compactRow).contentShape(Rectangle()).contextMenu{GoTo(p:p,s:s)}.accessibilityElement(children:.combine)
+        }.padding(.horizontal,8).frame(height:Size.compactRow).contentShape(Rectangle()).contextMenu{GoTo(p:p,s:s);CopyDetails(p:p,s:s)}.carried(p,s).accessibilityElement(children:.combine)
     }
     func paneTabs(tight:Bool=false)->some View {
         HStack(spacing:tight ? 4:8){
@@ -372,6 +387,9 @@ struct Panel:View {
                 ViewThatFits(in:.horizontal){paneTabs();paneTabs(tight:true)}   // two long words in some languages
                 Spacer(minLength:0)
                 if p.showQueue {icon("arrow.clockwise","Refresh",size:13){p.reloadQueue()}}
+                #if LYRICS
+                if p.showLyrics {icon("arrow.up.left.and.arrow.down.right","Full-screen lyrics  F",size:13){full.toggle()}}
+                #endif
                 icon("xmark",p.showQueue ? "Close queue":"Close lyrics",size:14){p.showQueue=false;p.showLyrics=false}
             }.padding(.leading,16).padding(.trailing,10).frame(height:barHeight)
             if p.showQueue {queuePane}
@@ -401,7 +419,7 @@ struct Panel:View {
                 VStack(alignment:.leading,spacing:3) {
                     AlbumLink(p:p,s:song,text:song.title).font(Face.row).foregroundStyle(Ink.text)
                     ArtistLinks(p:p,s:song).font(Face.small).foregroundStyle(soft)
-                }.lineLimit(1).contentShape(Rectangle()).contextMenu{GoTo(p:p,s:song);Menu("Sleep timer"){SleepMenu(s:sleeper)}}
+                }.lineLimit(1).contentShape(Rectangle()).carried(p,song).contextMenu{GoTo(p:p,s:song);CopyDetails(p:p,s:song);Menu("Sleep timer"){SleepMenu(s:sleeper)}}
                 if let e=p.edit,song.kind=="track" {heart(e.liked(song.key),e.liked(song.key) ? "Unlike current song  ⇧⌘D":"Like current song  ⇧⌘D"){e.like(song)}}
             }else{
                 Cover(song:nil,size:56,radius:6)
@@ -412,8 +430,12 @@ struct Panel:View {
             }
         }.padding(.leading,4)
     }
-    /// Behind the player bar's controls. Empty until the small visualizer has something to draw.
-    var barVisual:some View {EmptyView()}
+    /// Behind the player bar's controls.
+    @ViewBuilder var barVisual:some View {
+        #if SOUND
+        BarVisual(s:strip,v:visual,cover:p.now?.cover,on:p.playing && p.thisMac && !p.local)
+        #endif
+    }
     /// The bar's right end: its icons and the volume. With every extra built in it just fits beside the controls in the smallest window.
     static let extrasWidth:CGFloat={
         var icons:CGFloat=4
@@ -438,11 +460,11 @@ struct Panel:View {
                 #if LYRICS
                 icon("quote.bubble","Lyrics  ⌘L",p.showLyrics){p.showLyrics.toggle()}
                 #endif
-                icon("text.line.first.and.arrowtriangle.forward","Queue",p.showQueue){p.openQueue()}
+                icon("text.line.first.and.arrowtriangle.forward","Queue  ⌥⌘U",p.showQueue){p.openQueue()}
                 if p.local {icon("arrow.uturn.backward","Back to Spotify"){p.files.back()}}   // other devices can't play a file
                 else {icon(p.thisMac ? "hifispeaker":"hifispeaker.fill",tr("Output · %@",p.outputLabel),!p.thisMac){p.listDevices();picker=true}
                     .popover(isPresented:$picker,arrowEdge:.top){devices.presentationBackground(Ink.overlay)}}
-                icon(p.volume==0 ? "speaker.slash":p.volume<34 ? "speaker.wave.1":p.volume<67 ? "speaker.wave.2":"speaker.wave.3",p.volume==0 ? "Unmute":"Mute"){p.changeVolume(p.volume==0 ? p.lastVolume:0)}
+                icon(p.volume==0 ? "speaker.slash":p.volume<34 ? "speaker.wave.1":p.volume<67 ? "speaker.wave.2":"speaker.wave.3",p.volume==0 ? "Unmute  ⌃⌘M":"Mute  ⌃⌘M"){p.changeVolume(p.volume==0 ? p.lastVolume:0)}
                 VolumeSlider(p:p)
                 icon("pip",p.mini ? "Hide mini player  ⇧⌘M":"Show mini player  ⇧⌘M"){p.mini.toggle()}
                 }
@@ -451,12 +473,12 @@ struct Panel:View {
                 HStack(spacing:10){
                     let talk=p.now?.kind=="episode"   // shuffle and repeat mean nothing for one
                     if talk {icon("gobackward.15","Back 15 seconds  ⌥⌘←"){p.nudgeSeek(-15)}}
-                    else {icon("shuffle","Shuffle",p.shuffle){p.send("shuffle",String(!p.shuffle))}}
-                    icon("backward.end.fill","Previous",size:16){p.send("previous")}
+                    else {icon("shuffle","Shuffle  ⌃⌘H",p.shuffle){p.send("shuffle",String(!p.shuffle))}}
+                    icon("backward.end.fill","Previous  ⌘←",size:16){p.send("previous")}
                     PlayDot(size:36,playing:p.playing,light:true){p.toggle()}
-                    icon("forward.end.fill","Next",size:16){p.send("next")}
+                    icon("forward.end.fill","Next  ⌘→",size:16){p.send("next")}
                     if talk {icon("goforward.15","Forward 15 seconds  ⌥⌘→"){p.nudgeSeek(15)}}
-                    else {icon(p.mode=="track" ? "repeat.1":"repeat","Repeat",p.mode != "off"){p.send("repeat",p.mode=="off" ? "context" : p.mode=="context" ? "track":"off")}}
+                    else {icon(p.mode=="track" ? "repeat.1":"repeat",p.mode=="track" ? "Repeat one  ⌃⌘R":p.mode=="context" ? "Repeat all  ⌃⌘R":"Repeat  ⌃⌘R",p.mode != "off"){p.send("repeat",p.mode=="off" ? "context" : p.mode=="context" ? "track":"off")}}
                 }
                 Scrubber(p:p,clock:p.clock,total:p.now?.seconds ?? 0)
             }.frame(width:track+96).offset(y:2)
@@ -480,6 +502,10 @@ struct Panel:View {
         .tinted().background(ground).ignoresSafeArea()
         #if SOUND
         .modifier(VisualCover(v:visual))
+        #endif
+        .modifier(ListSheets(p:p))
+        #if LYRICS
+        .modifier(FullCover(f:full))
         #endif
         .sheet(isPresented:$p.showSetup){Setup(p:p)}
         .background{if let e=p.edit {Color.clear.sheet(isPresented:Binding(get:{e.creating != nil},set:{if !$0 {e.creating=nil}})){NewList(e:e)}}}

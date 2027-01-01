@@ -14,7 +14,7 @@ struct FirstLook:View {
 extension Delegate {
     /// Puts the window on screen, drawn, before AppKit goes on launching. `field` takes the keyboard only then: the first text field loads all of text input.
     func firstFrame(_ field:NSTextField?=nil){
-        if testing {return}   // an app that launches with its window up becomes active, and tests must not take the focus: they wait for show()
+        if testing || startsHidden {return}   // an app that launches with its window up becomes active, and tests must not take the focus: they wait for show()
         field?.refusesFirstResponder=true
         w.makeKeyAndOrderFront(nil)
         w.displayIfNeeded();CATransaction.flush()

@@ -440,6 +440,7 @@ final class Visual:NSObject,ObservableObject {
         var bar:(Visual)->AnyView={_ in AnyView(EmptyView())}   // its own controls, above the ones every style has
         var open:(Visual)->Void={_ in},going:(Bool)->Void={_ in},close:()->Void={}   // open may come more than once
         var key:(NSEvent,Bool)->Bool={_,_ in false}             // asked first, and whether a text field of its own has the focus. True: dealt with
+        var needs:()->Bool={false},watch:AnyPublisher<Void,Never>=Empty().eraseToAnyPublisher()   // it has something to ask or to say first, and when that may have changed
         var busy:()->Bool={false}                               // something is being read or chosen, so the controls stay
     }
     #if MILK
@@ -455,6 +456,8 @@ final class Visual:NSObject,ObservableObject {
     @Published private(set) var bar=true        // title and controls are shown
     @Published private(set) var asking=false    // the question before the first real style
     @Published private(set) var still=false     // Reduce Motion
+    @Published var words=false                  // full-screen lyrics lie over it and have the controls, see FullLyrics.swift
+    var asks:Bool {asking || other?.needs()==true}
     let p:Player
     var defaults:UserDefaults   // the tests put their own here
     var folder=hidden ? FileManager.default.temporaryDirectory.appendingPathComponent("styles-\(getpid())"):player.folder.appendingPathComponent("styles")
@@ -511,6 +514,8 @@ final class Visual:NSObject,ObservableObject {
         filled=false
         if typed {NotificationCenter.default.post(name:Notification.Name("FocusNeedle"),object:nil)}
     }
+    /// Whoever closes last leaves full screen.
+    func handOver()->Bool {defer{filled=false};return filled}
     func fill(){
         guard let w=window(),!hidden else{return}
         filled = !w.styleMask.contains(.fullScreen);w.toggleFullScreen(nil)
@@ -764,10 +769,6 @@ struct VisualCover:ViewModifier {
             .overlay{if v.open {VisualView(v:v,p:v.p).ignoresSafeArea().id(v.times)}}   // a new one each time, also when closed and opened at once
     }
 }
-func stageButton(_ name:String,_ label:String,_ size:CGFloat=15,on:Bool=false,_ act:@escaping ()->Void)->some View {
-    Button(action:act){Image(systemName:name).font(.system(size:size,weight:.semibold)).foregroundStyle(on ? Ink.accent:.white).frame(width:34,height:34).contentShape(Rectangle())}
-        .buttonStyle(.plain).help(hinted(label)).accessibilityLabel(hinted(label).components(separatedBy:"  ")[0]).accessibilityAddTraits(on ? .isSelected:[])
-}
 struct VisualView:View {
     @ObservedObject var v:Visual
     @ObservedObject var p:Player
@@ -833,7 +834,7 @@ struct VisualView:View {
         ZStack(alignment:.bottom){
             Color.black
             if let other=v.other {other.view(v).id(v.style.id)} else {StageView(v:v)}
-            controls.opacity(v.bar ? 1:0).allowsHitTesting(v.bar && !v.asking).animation(v.still ? nil:.easeOut(duration:0.35),value:v.bar)
+            controls.opacity(v.bar && (!v.words || v.asks) ? 1:0).allowsHitTesting(v.bar && !v.asking && (!v.words || v.asks)).animation(v.still ? nil:.easeOut(duration:0.35),value:v.bar)
             if v.asking {question.frame(maxWidth:.infinity,maxHeight:.infinity).background(.black.opacity(0.35))}
         }.foregroundStyle(.white).environment(\.colorScheme,.dark)   // a dark stage in light mode too
     }

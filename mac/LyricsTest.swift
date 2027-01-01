@@ -65,6 +65,18 @@ private func runLyricsTest(_ view:NSView){
     rules([hit("A",["delay":0.3])]);l.turn(true);settle(0.1);l.turn(false);settle(0.4);check(l.page == .off,"a reply after turning it off is ignored",l.page)
     UserDefaults().removePersistentDomain(forName:suite)
 
+    // Kept on this Mac
+    let folder=FileManager.default.temporaryDirectory.appendingPathComponent(suite),shelf=LyricsShelf(folder)
+    func files()->Int {shelf.measure{_,_ in};var n = -1;shelf.measure{a,_ in n=a};wait{n>=0};return n}
+    store.set(true,forKey:"lyrics");check(!Lyrics(Player(),defaults:store,shelf:shelf).keeps,"who said yes before is not taken to have agreed to keep them");store.removeObject(forKey:"lyrics")
+    func kept()->(Player,Lyrics) {let p=Player();p.mock=true;p.ready=true;let l=Lyrics(p,defaults:store,shelf:shelf);l.base=base;l.gap=0;return (p,l)}
+    rules([hit("A"),hit("B",["body":["instrumental":true]])]);(p,l)=kept();check(l.said.text.contains("kept on this Mac") || l.page != .off,"the question says they are kept");l.turn(true);check(l.keeps,"a yes keeps them")
+    p.showLyrics=true;state(p,song("A"));wait{has(l,"first paper boat")};state(p,song("B"));wait{l.page == .instrumental};state(p,song("None"));wait{l.page == .missing};check(files()==2,"two kept, and not what was not found",files())
+    let before=log().count;(p,l)=kept();p.showLyrics=true;state(p,song("A"));check(has(l,"first paper boat"),"there at once after a restart",l.page);state(p,song("B"));check(l.page == .instrumental && log().count==before,"and nothing is asked",paths())
+    let one=(try? FileManager.default.contentsOfDirectory(at:folder,includingPropertiesForKeys:nil))?.compactMap{try? String(contentsOf:$0,encoding:.utf8)} ?? [];check(one.allSatisfy{!$0.contains("Ann") && !$0.contains("spotify")},"only words, no names",one)
+    shelf.most=3000;for i in 0..<20 {shelf.keep("k\(i)",["plainLyrics":String(repeating:"la ",count:100)])};var size=0;shelf.measure{size=$1};wait{size>0};check(size<=3000 && shelf.read("k19") != nil && shelf.read("k0")==nil,"over the limit the oldest go",size)
+    l.keep(false);check(files()==0 && !store.bool(forKey:"lyricsKeep"),"turning it off clears them");state(p,song("A"));p.showLyrics=false;try? FileManager.default.removeItem(at:folder);UserDefaults().removePersistentDomain(forName:suite)
+
     // When it asks
     rules([hit("A",["delay":0.3],synced:"[00:01.00]old song"),hit("B")]);(p,l)=made();state(p,song("A"));settle(0.2)
     check(log().isEmpty,"does not ask while the panel is closed");p.showLyrics=true;settle(0.12);state(p,song("B"));var showed=false
@@ -168,10 +180,34 @@ private func runLyricsTest(_ view:NSView){
     if let b=ax.first(where:{$0.name=="Back to current line"}) {AXUIElementPerformAction(b.el,"AXPress" as CFString)};settle(0.8);check(lyrics.following && y()>second,"one press goes back to the current line",(lyrics.following,y()))
     if let b=spoken.first {AXUIElementPerformAction(b.el,"AXPress" as CFString)};settle(0.8);check(lyrics.current==0 && sent.last?.value=="2000" && y()<20,"pressing a line plays from it",(lyrics.current as Any,sent.last as Any,y()))
 
+    // Full screen
+    var filled=[Bool]();full.fill={filled.append($0)};full.rest=0.4;full.spoken={false}
+    func press(_ c:String,_ code:UInt16=0,_ f:NSEvent.ModifierFlags=[])->Bool {full.key(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:f,timestamp:0,windowNumber:delegate.w.windowNumber,context:nil,characters:c,charactersIgnoringModifiers:c,isARepeat:false,keyCode:code)!)}
+    g.showLyrics=false;lyrics.turn(false);rules([hit("Lantern Weather",synced:long),hit("Plain Kite",synced:nil,plain:words.joined(separator:"\n")),hit("Hum",["body":["instrumental":true]])])
+    let pic="https://i.scdn.co/image/full";Cover.cache.setObject(NSImage(size:NSSize(width:120,height:120),flipped:false){r in NSGradient(colors:[.init(red:1,green:0.85,blue:0.3,alpha:1),.init(red:0.9,green:0.2,blue:0.4,alpha:1),.init(red:0.2,green:0.5,blue:1,alpha:1)])!.draw(in:r,angle:50);return true},forKey:pic as NSString,cost:16384)
+    func drawn(_ s:Object)->Object {s.merging(["album":["name":"Kites","images":[["url":pic]]] as Object]){$1}}
+    check(!press("f"),"keys are left alone while it is closed");state(g,drawn(rows[0]),50);delegate.toggleFull();check(full.open && !g.showLyrics && filled==[true],"F opens it over everything, in full screen",filled)
+    settle(0.4);capture("full-consent");check(lyrics.page == .off,"it asks too");lyrics.turn(true);check(wait{lyrics.current != nil},"timed without the side panel");settle(0.9);capture("full")
+    func at()->CGFloat {views(view).compactMap{($0 as? NSScrollView)?.contentView.bounds.minY}.max() ?? -1}
+    check(at()>300 && lyrics.current==16,"at the line being sung",(at(),lyrics.current as Any));state(g,drawn(rows[0]),80);let far=at();settle(0.9);check(at()>far+100,"and it glides on",(far,at()))
+    settle(0.4);check(!full.bar,"the controls fade");check(press("m")==false && full.bar,"a key brings them back, and M still mutes");g.playing=false;settle(0.6);check(full.bar,"and they stay while paused");g.playing=true
+    sent=[];check(press(" ",49) && sent.count==1 && press("\r",36) && press("",125) && sent.count==1,"Space plays and pauses, Return and the arrows stay here",sent)
+    sent=[];check(press("q") && full.queue && sent.contains{$0.op=="queue"},"Q shows the queue",sent);settle(0.6);capture("full-queue");_=press("q");check(!full.queue)
+    state(g,drawn(rows[1]),5);wait{lyrics.page != .loading};settle(0.5);capture("full-plain");state(g,drawn(rows[2]),5);wait{lyrics.page != .loading};settle(0.4);capture("full-instrumental")
+    Look.shared.choose(Look.Side.light);state(g,drawn(rows[0]),50);wait{lyrics.current != nil};settle(0.7);capture("full-light");_=press("q");settle(0.5);capture("full-queue-light");_=press("q")
+    let frame=delegate.w.frame;full.rest=60;_=press("m");delegate.w.setFrame(NSRect(x:frame.minX,y:frame.minY,width:845,height:510),display:true);settle(0.7);capture("full-small");check(delegate.w.frame.width==845,"fits the smallest window",delegate.w.frame);delegate.w.setFrame(frame,display:true);Look.shared.choose(Look.Side.dark)
+    check(press("",53) && !full.open && filled==[true,false],"Esc leaves, and full screen with it",filled);state(g,drawn(rows[1]),5);settle(0.2);check(lyrics.current==nil || lyrics.page != .loading,"nothing is asked once closed")
+    delegate.toggleFull();check(press("f") && !full.open,"F leaves");delegate.toggleFull();check(!press("k",40,.command) && !full.open,"⌘K goes behind it");delegate.toggleFull();g.navigate("recent");check(!full.open,"opening a page closes it")
+    for c in [NSColor.white,.yellow,.black,.init(red:0,green:1,blue:1,alpha:1)] {
+        let i=NSImage(size:NSSize(width:40,height:40),flipped:false){c.setFill();$0.fill();return true},back=FullLyrics.backdrop(i)!,r=NSBitmapImageRep(cgImage:back.cgImage(forProposedRect:nil,context:nil,hints:nil)!),k=r.colorAt(x:40,y:40)!.usingColorSpace(.sRGB)!,g=RGB(k.redComponent,k.greenComponent,k.blueComponent)
+        check(contrast(RGB(repeating:1),g)>=4.5 && contrast(mix(g,RGB(repeating:1),FullView.quiet(false)),g)>=3,"words can be read over \(c)",contrast(RGB(repeating:1),g))
+    }
+    let worst=RGB(repeating:1-FullLyrics.shade);check(contrast(RGB(repeating:1),worst)>=4.5 && contrast(mix(worst,RGB(repeating:1),FullView.quiet(true)),worst)>=3,"and over an all white visualizer",contrast(RGB(repeating:1),worst))
+    g.showLyrics=true;state(g,rows[0],50);settle(0.3)
     for (i,name) in [(1,"plain"),(2,"instrumental"),(3,"busy")] {state(g,rows[i]);wait{lyrics.page != .loading};settle(0.4);capture(name)}
     lyrics.base=URL(string:"http://127.0.0.1:9")!;lyrics.turn(false);state(g,song("Gone"));let quiet=log().count;settle(0.2);check(lyrics.page == .off && log().count==quiet,"off again")
     g.openQueue();settle(0.5);check(!g.showLyrics && g.showQueue,"the queue takes its place");_=key("l");settle(0.5);check(g.showLyrics && !g.showQueue,"⌘L takes it back");_=key("l");check(!g.showLyrics,"and closes it")
-    g.showLyrics=true;g.stop();check(!g.showLyrics,"signing out closes it")
+    g.showLyrics=true;delegate.toggleFull();g.stop();check(!g.showLyrics && !full.open,"signing out closes it")
     check(NSApp.windows.allSatisfy{$0.alphaValue==0 || !$0.isVisible} && !NSApp.isActive,"nothing was shown")
     server.terminate();print(bad==0 ? "PASS":"FAIL \(bad)");exit(bad==0 ? 0:1)
 }

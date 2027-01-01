@@ -30,8 +30,8 @@ extension Player {
 final class Drag:ObservableObject {
     @Published var from:Int?
     @Published var to=0
+    @Published var away=false   // the pointer is somewhere a song can't be put between two others
     var song:Song?,visit=0,rows=[String]()   // the list as it was picked up from
-    weak var scroll:NSScrollView?
 }
 final class Edit:NSObject,NSMenuDelegate,NSMenuItemValidation {
     unowned let p:Player
@@ -48,10 +48,12 @@ final class Edit:NSObject,NSMenuDelegate,NSMenuItemValidation {
         if let item=menuItem {item.menu?.removeItem(item)};menuItem=nil
     }
     private func redraw(){p.objectWillChange.send()}
-    private func short(_ s:Song)->String {tr("“%@”",s.title)}
+    func short(_ s:Song)->String {tr("“%@”",s.title)}
 
     // MARK: Which songs are saved
     private(set) var known=[String:Bool]()
+    private var flying=Set<String>()   // liked or unliked together, see `likeAll`
+    var batches=0                      // changes of many songs that are on their way
     private var asked=Set<String>()
     func liked(_ key:String?)->Bool {key.flatMap{known[$0]} ?? false}
     func forgetLikes(){known=known.filter{likes[$0.key] != nil};asked=[]}
@@ -64,7 +66,7 @@ final class Edit:NSObject,NSMenuDelegate,NSMenuItemValidation {
                 p.selected=i
             }
         }
-        if p.section=="liked" {for s in p.order.near(rows) where likes[s.key]==nil {known[s.key]=true;asked.remove(s.key)}}
+        if p.section=="liked" {for s in p.order.near(rows) where likes[s.key]==nil && !flying.contains(s.key) {known[s.key]=true;asked.remove(s.key)}}
         if p.section=="lists" && !rows.isEmpty {keepLists(rows)}
         lookSoon()
     }
@@ -75,7 +77,7 @@ final class Edit:NSObject,NSMenuDelegate,NSMenuItemValidation {
     }
     private func look(){
         guard p.ready,p.canEdit else{return}
-        if p.section=="liked" {for s in p.order.near(p.rows) where known[s.key]==nil && likes[s.key]==nil {known[s.key]=true}}
+        if p.section=="liked" {for s in p.order.near(p.rows) where known[s.key]==nil && likes[s.key]==nil && !flying.contains(s.key) {known[s.key]=true}}
         var seen=Set<String>()
         let shown=((p.section=="lists" ? []:p.order.near(p.rows).filter{$0.kind=="track"})+[p.now].compactMap{$0}.filter{$0.kind=="track"}).map{$0.key}
         let new=shown.filter{k in known[k]==nil && !asked.contains(k) && !k.isEmpty && k.allSatisfy{$0.isASCII && ($0.isLetter || $0.isNumber)} && seen.insert(k).inserted}
@@ -123,6 +125,30 @@ final class Edit:NSObject,NSMenuDelegate,NSMenuItemValidation {
             self.p.forget("liked:");self.p.order.like(s,self.liked(s.key));self.refreshSoon()
         }
     }
+    /// Many songs at once, 40 a request as Spotify allows. `done` gets how many were changed and what went wrong.
+    func likeAll(_ songs:[Song],to on:Bool,_ done:@escaping (Int,String?)->Void){
+        var seen=Set<String>()
+        let some=songs.filter{$0.kind=="track" && known[$0.key] != on && seen.insert($0.key).inserted},single=some.filter{likes[$0.key] != nil || flying.contains($0.key)},rest=some.filter{likes[$0.key]==nil && !flying.contains($0.key)}
+        for s in single {like(s,to:on)}
+        guard !rest.isEmpty else{done(single.count,nil);return}
+        let was=known
+        for s in rest {known[s.key]=on;asked.remove(s.key);flying.insert(s.key)}
+        batches+=1;redraw()
+        func go(_ from:Int){
+            let some=rest[from..<min(from+40,rest.count)]
+            p.helper(on ? "like":"unlike",some.map{$0.key}.joined(separator:",")){[weak self] r in
+                guard let self else{return}
+                let err=r["error"] as? String,to=err==nil ? from+some.count:from
+                if err==nil && to<rest.count {go(to);return}
+                for s in rest {self.flying.remove(s.key)}
+                for s in rest[to...] where self.known[s.key]==on {self.known[s.key]=was[s.key]}
+                self.batches-=1
+                self.p.forget("liked:");if to>0 {self.p.order.likeAll(Array(rest[..<to]),on)}
+                self.redraw();self.refreshSoon();done(to+single.count,err)
+            }
+        }
+        go(0)
+    }
     private var naming:Int?   // the visit whose heading is a text field
     var renaming:Bool {naming==p.opened && mine}
     var mine:Bool {own && p.playlist?.mine==true}   // a shared playlist can be changed, but only its owner may rename it
@@ -141,7 +167,7 @@ final class Edit:NSObject,NSMenuDelegate,NSMenuItemValidation {
     private func show(name:String,_ key:String){
         update(key){$0.title=name}
     }
-    private func update(_ key:String,_ change:(inout Song)->Void){
+    func update(_ key:String,_ change:(inout Song)->Void){
         func new(_ s:Song?)->Song? {guard var s,s.key==key,s.kind=="playlist" else{return s};change(&s);return s}
         func moved(_ r:Route)->Route {Route(tab:r.tab,query:r.query,playlist:new(r.playlist),offset:r.offset,selected:r.selected)}
         p.playlist=new(p.playlist);p.back=p.back.map(moved);p.forwardStack=p.forwardStack.map(moved)
@@ -176,32 +202,39 @@ final class Edit:NSObject,NSMenuDelegate,NSMenuItemValidation {
             self.p.order.doubt("playlist:"+list.key);self.p.forget("playlist:\(list.key):");self.refreshSoon()
         }
     }
-    var creating:Song? {didSet{redraw()}}   // the song a new playlist is being named for
+    var others=[Song]()   // the rest of a selection that goes into the new playlist with it
+    var creating:Song? {didSet{if creating==nil {others=[]};redraw()}}   // the song a new playlist is being named for
     func create(_ text:String){
         let name=text.trimmingCharacters(in:.whitespacesAndNewlines)
         guard let s=creating,!name.isEmpty else{return}
+        let more=others
         creating=nil
         p.helper("plCreate",name){[weak self] r in
             guard let self else{return}
             guard let d=r["data"] as? Object,var list=Song(d) else{self.p.say(r["error"] as? String ?? "Spotify didn’t make the playlist.");return}
             list.own=true;list.mine=true;self.keepLists([list]+(self.lists ?? []));self.p.forget("lists:")
             if self.lists?.count==1 {self.listsAsked = .distantPast}   // the others may not have been read yet
-            self.add(s,to:list,made:true);self.refreshSoon()
+            if more.isEmpty {self.add(s,to:list,made:true)} else {self.p.picks.put([s]+more,in:list,fresh:false)}
+            self.refreshSoon()
         }
     }
 
     // MARK: Songs in the open playlist
     // Changes go out one by one, because each position depends on the change before it.
     private final class Job {
-        enum Kind {case move(from:Int,end:Int),turn(from:Int,by:Int),remove,restore([Int])}
+        enum Kind {case move(from:Int,end:Int),turn(from:Int,by:Int),shift(from:Int,before:Int,songs:[String]),remove,restore([Int])}
         let list:Song,visit:Int,song:Song
         var kind:Kind,before:[Song],after:[Song],started=false,sent=false
-        var copies=[Int](), clean=false
+        let keys:Set<String>                 // every song it is about
+        var spots=[Int:String](), clean=false   // where those are in the playlist
+        var copies:[Int] {spots.keys.sorted()}
+        var gone=Set<String>(), left:[Int]?     // what Spotify has taken out already; what it has not put back yet
+        func take(_ rows:[Song]){for s in rows where keys.contains(s.key) {spots[s.place!]=s.key}}
         var total:Int?,doubt=false,told = -1,unread:Int?   // songs before a removal; whether some of the copies may be unknown; the message that said so; the page that was taken as it stood on screen
-        init(_ list:Song,_ visit:Int,_ song:Song,_ kind:Kind,_ before:[Song],_ after:[Song]){self.list=list;self.visit=visit;self.song=song;self.kind=kind;self.before=before;self.after=after}
+        init(_ list:Song,_ visit:Int,_ song:Song,_ kind:Kind,_ before:[Song],_ after:[Song],_ keys:Set<String>?=nil){self.keys=keys ?? [song.key];self.list=list;self.visit=visit;self.song=song;self.kind=kind;self.before=before;self.after=after}
     }
     /// Changes on screen that Spotify has not taken yet.
-    var saving:Bool {!jobs.isEmpty || !likes.isEmpty || !names.isEmpty || pressed != nil}
+    var saving:Bool {!jobs.isEmpty || !likes.isEmpty || !names.isEmpty || pressed != nil || batches>0}
     private var changes=0   // to know that nothing came after one
     private var jobs=[Job](), base=[Song]()   // base: the rows as Spotify last had them
     var own:Bool {p.section=="playlist" && p.playlist?.own==true}
@@ -211,7 +244,7 @@ final class Edit:NSObject,NSMenuDelegate,NSMenuItemValidation {
     private func put(_ rows:[Song]){if p.order.on {p.order.set(rows)} else {p.rows=rows}}
     private var here:String {p.section+":"+(p.section=="playlist" ? (p.playlist?.key ?? "")+":":"")+String(p.offset)}
     /// The playlist on screen, when it can be changed now.
-    private func page()->Song? {
+    func page()->Song? {
         guard p.canEdit && p.ready && own && !p.busy && !p.stale,let list=p.playlist else{return nil}
         if let j=jobs.last {
             if case .turn=j.kind {return nil}
@@ -231,7 +264,7 @@ final class Edit:NSObject,NSMenuDelegate,NSMenuItemValidation {
         changes+=1;put(j.after);jobs.append(j);run()
     }
     /// Says why not, once.
-    private func movable()->Bool {
+    func movable()->Bool {
         guard let why=p.order.fixed else{return true}
         if p.message != why {p.say(why,for:5)}
         return false
@@ -256,6 +289,36 @@ final class Edit:NSObject,NSMenuDelegate,NSMenuItemValidation {
             enqueue(j);if p.rows==r {p.selected=at}
         }
     }
+    /// Several songs to one place, in the order they have here. Songs that stand together go as one.
+    func moveAll(_ some:[Int],to:Int){
+        let some=some.filter{p.rows.indices.contains($0)}.sorted()
+        if some.count<2 {if let i=some.first {move(i,to:to)};return}
+        guard movable(),let list=page(),(0...p.rows.count).contains(to) else{return}
+        var rows=placed(p.rows,p.offset)
+        let before=to<rows.count ? rows[to].place!:rows[rows.count-1].place!+1
+        var runs=[[Song]]()
+        for i in some {
+            let s=rows[i],q=s.place!
+            if let l=runs.last?.last,l.place==q-1,q != before,runs[runs.count-1].count<50 {runs[runs.count-1].append(s)} else {runs.append([s])}
+        }
+        var steps=[(from:Int,to:Int,songs:[Song])](),up=before,down=before
+        for r in runs.filter({$0[0].place!<before}).reversed() {if r[0].place!+r.count != up {steps.append((r[0].place!,up,r))};up-=r.count}
+        for r in runs.filter({$0[0].place!>=before}) {if r[0].place! != down {steps.append((r[0].place!,down,r))};down+=r.count}
+        p.picks.clear()
+        for s in steps {
+            let n=s.songs.count,was=p.rows
+            for k in rows.indices {
+                let q=rows[k].place!
+                if (s.from..<s.from+n).contains(q) {rows[k].place=q-s.from+(s.to>s.from ? s.to-n:s.to)}
+                else if s.to>s.from && q>=s.from+n && q<s.to {rows[k].place=q-n}
+                else if s.to<s.from && q>=s.to && q<s.from {rows[k].place=q+n}
+            }
+            rows.sort{$0.place!<$1.place!}
+            enqueue(Job(list,p.opened,s.songs[0],.shift(from:s.from,before:s.to,songs:s.songs.map{$0.key}),was,rows))
+            if p.rows != rows {return}   // refused already
+        }
+        if let first=runs.first?.first,let i=p.rows.firstIndex(where:{$0.key==first.key}) {p.selected=i}
+    }
     /// One step up or down. At the edge of a page the song goes on to the next one, and so does the view.
     func nudge(_ i:Int,_ by:Int){
         guard movable() else{return}
@@ -268,17 +331,30 @@ final class Edit:NSObject,NSMenuDelegate,NSMenuItemValidation {
         guard own,p.playlist?.key==list,!p.busy,!p.stale,let n=p.row(of:s,i) else{p.say(Player.changed,for:4);return}
         act(n)
     }
-    func remove(_ i:Int){
-        guard let list=page(),p.rows.indices.contains(i) else{return}
-        let song=p.rows[i],key=song.key,at=p.selected-p.rows.prefix(p.selected).filter{$0.key==key}.count
-        let before=placed(all,p.offset),gone=before.filter{$0.key==key}.map{$0.place!}
-        let after=before.filter{$0.key != key}.map{s in var s=s;let q=s.place!;s.place=q-gone.filter{$0<q}.count;return s}
-        let j=Job(list,p.opened,song,.remove,before,after)
-        j.clean=p.order.on || jobs.isEmpty && p.pages[here]?.rows==p.rows;if j.clean {j.copies=gone}
+    func remove(_ i:Int){remove([i])}
+    func remove(_ some:[Int]){
+        let some=some.filter{p.rows.indices.contains($0)}
+        guard let list=page(),let i=some.first else{return}
+        let song=p.rows[i],keys=Set(some.map{p.rows[$0].key}),at=p.selected-p.rows.prefix(max(0,p.selected)).filter{keys.contains($0.key)}.count
+        let before=placed(all,p.offset),gone=before.filter{keys.contains($0.key)}.map{$0.place!}
+        let j=Job(list,p.opened,song,.remove,before,Self.without(before,gone),keys)
+        let after=j.after
+        p.picks.clear()
+        j.clean=p.order.on || jobs.isEmpty && p.pages[here]?.rows==p.rows;if j.clean {j.take(before)}
         enqueue(j)
         guard all.count==after.count else{return}   // refused already
         p.selected=max(0,min(p.rows.count-1,at))
         if !j.sent {offer(j,gone.count)} else if j.doubt {tell(j,j.copies.count)} else {offer(j,j.copies.count)}
+    }
+    /// The rows that are left, each with the place it then has.
+    private static func without(_ rows:[Song],_ gone:[Int])->[Song] {
+        let gone=gone.sorted()
+        return rows.compactMap{s in
+            var s=s,low=0,high=gone.count   // how many of them stand before this one
+            while low<high {let m=(low+high)/2;if gone[m]<s.place! {low=m+1} else {high=m}}
+            if low<gone.count && gone[low]==s.place! {return nil}
+            s.place=s.place!-low;return s
+        }
     }
     private func run(){
         guard let j=jobs.first,!j.started else{return}
@@ -294,6 +370,7 @@ final class Edit:NSObject,NSMenuDelegate,NSMenuItemValidation {
                 guard j.visit==self.p.opened else{return}
                 let at=max(0,from+by);self.p.offset=at/50*50;self.p.load();self.land=(at,j.song.key,self.p.opened);self.arrived(self.p.rows)
             }
+        case .shift(let from,let before,let songs):ask(j,"plMove","\(from):\(before):"+songs.joined(separator:",")){[weak self] in self?.finish(j)}
         case .remove:if p.order.on && p.order.far {confirm(j)} else {count(j)}
         case .restore(let places):restore(j,places)
         }
@@ -310,7 +387,27 @@ final class Edit:NSObject,NSMenuDelegate,NSMenuItemValidation {
         p.order.changed("playlist:"+j.list.key,here:j.visit==p.opened)
         p.forget("playlist:\(j.list.key):");run();refreshSoon()
     }
+    /// A change that was half done when it went wrong: the half that is done, so the list shows the truth and Undo can finish the job.
+    private func half(_ j:Job)->Job? {
+        let r:Job
+        if let left=j.left {
+            r=Job(j.list,j.visit,j.song,.remove,j.after,Self.without(j.after,left),Set(left.compactMap{j.spots[$0]}))
+            for q in left {r.spots[q]=j.spots[q]}
+        }else if !j.gone.isEmpty {
+            r=Job(j.list,j.visit,j.song,.remove,j.before,Self.without(j.before,j.copies.filter{j.gone.contains(j.spots[$0]!)}),j.gone)
+            r.spots=j.spots.filter{j.gone.contains($0.value)};r.doubt=j.doubt
+        }else{return nil}
+        r.started=true;r.sent=true;return r
+    }
     private func fail(_ j:Job,_ err:String){
+        let part=half(j);if let part {base=part.after}
+        defer{
+            if let part,j.visit==p.opened {
+                if let left=j.left,left.count<j.spots.count {p.say(tr("Only some of the songs were put back. %@",tr(err)))}
+                else if j.left==nil {p.say(tr("Only some of the songs were removed. %@",tr(err)))}
+                if !part.doubt {undo=(part,part.spots.count,p.notice);redraw()}
+            }
+        }
         jobs=[];undo=nil;redo=nil;checking=nil;pressed=nil
         if j.visit==p.opened {put(base);p.selected=p.rows.firstIndex{$0.key==j.song.key} ?? max(0,min(p.rows.count-1,p.selected))}
         p.order.doubt("playlist:"+j.list.key)
@@ -345,14 +442,14 @@ final class Edit:NSObject,NSMenuDelegate,NSMenuItemValidation {
                     }
                     if (j.total ?? .max)>Self.countAll,end>Self.countTo {end=Self.countTo;j.doubt=true}
                     if d?["more"] as? Bool != true {end=min(end,at+50)}
-                    j.copies+=self.placed((d?["items"] as? [Object] ?? []).compactMap(Song.init),at).filter{$0.key==j.song.key}.map{$0.place!}
+                    j.take(self.placed((d?["items"] as? [Object] ?? []).compactMap(Song.init),at))
                     ask()
                 }
             }
             guard flying==0,next>=end,self.jobs.first===j,!j.sent else{return}
             // Earlier pages were read just now, this one when it was opened.
             if j.clean || p.offset>=end {j.unread=p.offset}
-            if p.offset>=end {j.copies=Array(Set(j.copies+placed(j.before,p.offset).filter{$0.key==j.song.key}.map{$0.place!}))}
+            if p.offset>=end {j.take(placed(j.before,p.offset))}
             takeOut(j)
         }
         ask()
@@ -385,11 +482,15 @@ final class Edit:NSObject,NSMenuDelegate,NSMenuItemValidation {
         }
     }
     private var checking:Job?, pressed:Job?   // the removal `verify` is looking at; the same once Undo was pressed for it, which then waits for the answer
-    private func cannot(_ j:Job){p.say(tr("%@ can’t be put back, because it’s not certain where every copy was.",short(j.song)),for:5)}
-    private func changed(_ j:Job){p.say(tr("This playlist was changed somewhere else, so %@ can’t be put back where it was.",short(j.song)),for:5)}
+    /// Songs were added at the end of the open playlist, so its length no longer tells what a removal took.
+    func disturb(){changes+=1;checking=nil;if let j=pressed {pressed=nil;cannot(j)}}
+    private func name(_ j:Job)->String {j.keys.count>1 ? songCount(j.spots.count):short(j.song)}
+    private func cannot(_ j:Job){p.say(tr("%@ can’t be put back, because it’s not certain where every copy was.",name(j)),for:5)}
+    private func changed(_ j:Job){p.say(tr("This playlist was changed somewhere else, so %@ can’t be put back where it was.",name(j)),for:5)}
     private func left(_ j:Job){p.say(tr("Your last change to %@ was not saved, because you left it.",short(j.list)))}
     /// A list that was sorted a while ago: look whether the song is still where it was, or Undo would put it somewhere else.
     private func confirm(_ j:Job,_ n:Int=0){
+        if j.keys.count>1 {confirm(j,pages:Array(Set(j.copies.map{$0/50})).sorted());return}
         guard n<j.copies.count else{takeOut(j);return}
         let at=j.copies[n]
         p.helper("playlist","\(j.list.key):\(at)"){[weak self] r in
@@ -401,8 +502,19 @@ final class Edit:NSObject,NSMenuDelegate,NSMenuItemValidation {
             else {self.fail(j,"This playlist was changed somewhere else, so nothing was removed. Try again.")}
         }
     }
+    /// The same for many songs, by the page.
+    private func confirm(_ j:Job,pages:[Int]){
+        guard let n=pages.first else{takeOut(j);return}
+        p.helper("playlist","\(j.list.key):\(n*50)"){[weak self] r in
+            guard let self,self.jobs.first===j else{return}
+            guard j.visit==self.p.opened else{self.drop();return}
+            if let err=r["error"] as? String {self.fail(j,err);return}
+            let now=Dictionary(self.placed(((r["data"] as? Object)?["items"] as? [Object] ?? []).compactMap(Song.init),n*50).map{($0.place!,$0.key)},uniquingKeysWith:{a,_ in a})
+            if j.spots.allSatisfy({$0.key/50 != n || now[$0.key]==$0.value}) {self.confirm(j,pages:Array(pages.dropFirst()))}
+            else {self.fail(j,"This playlist was changed somewhere else, so nothing was removed. Try again.")}
+        }
+    }
     private func takeOut(_ j:Job){
-        j.copies.sort()
         // Copies on earlier pages move everything on this one up.
         let first=j.before.first?.place ?? 0,n=j.copies.filter{$0<first}.count
         if n>0 {
@@ -412,13 +524,21 @@ final class Edit:NSObject,NSMenuDelegate,NSMenuItemValidation {
                 k.before=up(k.before);k.after=up(k.after)
                 if case .move(let a,let b)=k.kind {k.kind = .move(from:a-n,end:b-n)}
                 if case .turn(let a,let b)=k.kind {k.kind = .turn(from:a-n,by:b)}
+                if case .shift(let a,let b,let s)=k.kind {k.kind = .shift(from:a-n,before:b-n,songs:s)}
             }
         }
         if j.doubt {checking=j}
         if undo?.job===j,offered {
             if j.doubt {undo=nil;tell(j,j.copies.count)} else if undo?.count != j.copies.count {offer(j,j.copies.count)}
         }
-        ask(j,"plRemove",j.song.key){[weak self] in self?.finish(j);if j.doubt {self?.verify(j)}}
+        let keys=j.keys.count>1 ? j.keys.sorted():[j.song.key]
+        func go(_ from:Int){   // 100 a request
+            let to=min(from+100,keys.count)
+            ask(j,"plRemove",keys[from..<to].joined(separator:",")){[weak self] in
+                if to<keys.count {j.gone=Set(keys[..<to]);go(to)} else {self?.finish(j);if j.doubt {self?.verify(j)}}
+            }
+        }
+        go(0)
     }
 
     static let countAll=1000,countTo=300   // songs
@@ -426,25 +546,34 @@ final class Edit:NSObject,NSMenuDelegate,NSMenuItemValidation {
     // MARK: Undo
     private var undo:(job:Job,count:Int,notice:Int)?
     private var offered:Bool {undo.map{$0.notice==p.notice && !p.message.isEmpty && $0.job.visit==p.opened} ?? false}
-    var canUndo:Bool {offered || (checking.map{$0.told==p.notice && !p.message.isEmpty && $0.visit==p.opened} ?? false)}
-    private var redo:(key:String,visit:Int,notice:Int)?
+    /// Undo for changes that are no job here, such as songs added from the clipboard. Good while its message stands.
+    private var other:(notice:Int,act:()->Void)?
+    private var otherOffered:Bool {other.map{$0.notice==p.notice && !p.message.isEmpty} ?? false}
+    func offer(_ text:String,_ act:@escaping ()->Void){p.say(text,for:8);other=(p.notice,act);redraw()}
+    var canUndo:Bool {otherOffered || offered || (checking.map{$0.told==p.notice && !p.message.isEmpty && $0.visit==p.opened} ?? false)}
+    private var redo:(keys:Set<String>,visit:Int,notice:Int)?
     var canRedo:Bool {redo.map{$0.notice==p.notice && !p.message.isEmpty && $0.visit==p.opened} ?? false}
     func redoRemove(){
-        guard canRedo,let r=redo,let i=p.rows.firstIndex(where:{$0.key==r.key}) else{return}
-        redo=nil;remove(i)
+        guard canRedo,let r=redo else{return}
+        let some=p.rows.indices.filter{r.keys.contains(p.rows[$0].key)};if some.isEmpty {return}
+        redo=nil;remove(some)
     }
     private func offer(_ j:Job,_ count:Int){
         tell(j,count);undo=(j,count,p.notice);redraw()
     }
     private func tell(_ j:Job,_ count:Int){
-        p.say(count>1 ? tr("Removed all %lld copies of %@",count,short(j.song)):tr("Removed %@",short(j.song)),for:8)
+        p.say(j.keys.count>1 ? tr("Removed %@",songCount(count)):count>1 ? tr("Removed all %lld copies of %@",count,short(j.song)):tr("Removed %@",short(j.song)),for:8)
         j.told=p.notice;redraw()
     }
     func undoRemove(){
         guard canUndo else{return}
-        if !offered,let j=checking {pressed=j;p.say(tr("Putting back %@…",short(j.song)));redraw();return}
-        guard let j=undo?.job,page() != nil else{return}
-        putBack(j)
+        if otherOffered {let act=other!.act;other=nil;p.message=p.pageError;act();return}
+        if !offered,let j=checking {pressed=j;p.say(tr("Putting back %@…",name(j)));redraw();return}
+        guard let j=undo?.job else{return}
+        if p.order.on && !p.order.sure,j.visit==p.opened {   // the offer stands until the list is read again
+            p.say("Wait until the whole list has loaded.",for:8);undo?.notice=p.notice;redraw();return
+        }
+        if page() != nil {putBack(j)}
     }
     private func putBack(_ j:Job){
         undo=nil
@@ -453,53 +582,54 @@ final class Edit:NSObject,NSMenuDelegate,NSMenuItemValidation {
         let now=Dictionary(placed(all,p.offset).map{($0.place!,$0.key)},uniquingKeysWith:{a,_ in a})
         func fits(_ rows:[Song])->Bool {!rows.contains{s in s.place.flatMap{now[$0]}.map{$0 != s.key} ?? false}}
         // Spotify may have answered with the list from before the removal. Then the song is there too, just where it was.
-        let late=fits(j.before) && j.before.allSatisfy{$0.key != j.song.key || now[$0.place!]==$0.key}
+        let late=fits(j.before) && j.before.allSatisfy{!j.keys.contains($0.key) || now[$0.place!]==$0.key}
         guard fits(j.after) || late else{
             changed(j);return
         }
-        p.say(tr("Put back %@",short(j.song)),for:8)
+        p.say(tr("Put back %@",name(j)),for:8)
         let said=p.notice
-        if j.sent {enqueue(Job(j.list,j.visit,j.song,.restore(j.copies),all,j.before))}
+        if j.sent {let back=Job(j.list,j.visit,j.song,.restore(j.copies),all,j.before,j.keys);back.spots=j.spots;enqueue(back)}
         else {jobs.removeAll{$0===j};p.generation+=1;put(j.before);run();refreshSoon()}
         if let i=p.rows.firstIndex(where:{$0.key==j.song.key}) {p.selected=i}
-        redo=(j.song.key,j.visit,said);redraw()
+        if p.notice==said {redo=(j.keys,j.visit,said)}
+        redraw()
     }
     /// From the top down, so each copy lands exactly where it was.
     private func restore(_ j:Job,_ places:[Int]){
         guard let at=places.first else{finish(j);return}
-        ask(j,"plAdd","\(j.song.key):\(at)"){[weak self] in self?.restore(j,Array(places.dropFirst()))}
+        // Songs that stood together go back in one request.
+        var n=1;while n<min(100,places.count) && places[n]==at+n {n+=1}
+        j.left=places
+        ask(j,"plAdd",places.prefix(n).map{j.spots[$0]!}.joined(separator:",")+":\(at)"){[weak self] in self?.restore(j,Array(places.dropFirst(n)))}
     }
     /// Reads the page on screen again once things are quiet.
-    private func refreshSoon(){
+    func refreshSoon(){
         again?.cancel()
         let w=DispatchWorkItem{[weak self] in self?.refresh()}
         again=w;DispatchQueue.main.asyncAfter(deadline:.now()+settle,execute:w)
     }
     private func refresh(){
         guard p.ready,p.canEdit,jobs.isEmpty,["liked","playlist","lists"].contains(p.section),p.order.on || p.pages[here]==nil else{return}
-        if p.busy || drag.from != nil {refreshSoon();return}
+        if p.busy || drag.from != nil || batches>0 {refreshSoon();return}
         if p.order.on && p.order.sure {p.order.settle();return}   // reading thousands of songs again for each change is too much
         p.load(select:p.selected,quiet:true)
     }
 
     // MARK: Drag
-    static let rowHeight:CGFloat=56
+    static var rowHeight:CGFloat {Size.row}
     func dragged(from y:CGFloat,to now:CGFloat){
         if drag.from==nil {
             let i=Int(y/Self.rowHeight);guard p.rows.indices.contains(i),movable(),page() != nil else{return}
-            drag.song=p.rows[i];drag.visit=p.opened;drag.rows=p.rows.map{$0.key};drag.from=i
-            func all(_ v:NSView)->[NSView] {[v]+v.subviews.flatMap(all)}
-            drag.scroll=delegate.w.contentView.flatMap{all($0).compactMap{$0 as? NSScrollView}.max{($0.documentView?.frame.height ?? 0)<($1.documentView?.frame.height ?? 0)}}
+            drag.song=p.rows[i];drag.visit=p.opened;drag.rows=p.rows.map{$0.key};drag.away=false;drag.from=i
         }
         let to=max(0,min(p.rows.count,Int((now/Self.rowHeight).rounded())))
-        if drag.to != to {drag.to=to}
-        if let e=NSApp.currentEvent,e.type == .leftMouseDragged {drag.scroll?.documentView?.autoscroll(with:e)}
+        if drag.to != to {drag.to=to}   // the list scrolls by itself near its edges, see Carry.swift
     }
     func dropped(){
         guard let i=drag.from else{return}
         drag.from=nil
         let same=drag.visit==p.opened && p.rows.map{$0.key}==drag.rows;drag.rows=[]
-        if same {move(i,to:drag.to)} else {p.say(Player.changed,for:4)}   // the line was drawn between other songs
+        if same {if p.picks.many && p.picks.has(p.rows[i]) {moveAll(p.picks.rows,to:drag.to)} else {move(i,to:drag.to)}} else {p.say(Player.changed,for:4)}   // the line was drawn between other songs
     }
 
     // MARK: Menu bar, the keyboard's way to all of this
@@ -542,9 +672,10 @@ final class Edit:NSObject,NSMenuDelegate,NSMenuItemValidation {
     func validateMenuItem(_ item:NSMenuItem)->Bool {
         aim=nil;aim=take()
         switch item.action {
-        case #selector(likeSelected):item.title=tr(liked(picked?.key) ? "Unlike Selected Song":"Like Selected Song");return picked != nil
+        case #selector(likeSelected):item.title=p.picks.many ? tr(p.picks.liked ? "Unlike Selected Songs":"Like Selected Songs"):tr(liked(picked?.key) ? "Unlike Selected Song":"Like Selected Song");return picked != nil
         case #selector(likeCurrent):item.title=tr(liked(p.now?.key) ? "Unlike Current Song":"Like Current Song");return p.ready && p.now?.kind=="track"
-        case #selector(removeSelected),#selector(moveUp),#selector(moveDown):return own && picked != nil && !renaming
+        case #selector(moveUp),#selector(moveDown):return own && picked != nil && !renaming && !p.picks.many
+        case #selector(removeSelected):return own && picked != nil && !renaming
         case #selector(renameShown):return mine && delegate.listShown && !p.busy
         default:return picked != nil
         }
@@ -554,14 +685,15 @@ final class Edit:NSObject,NSMenuDelegate,NSMenuItemValidation {
         guard e.keyCode==51,e.modifierFlags.contains(.command),let text=field as? NSTextView,text.isEditable else{return false}
         text.doCommand(by:#selector(NSResponder.deleteToBeginningOfLine(_:)));return true
     }
-    @objc private func likeSelected(){let a=take();if !delegate.repeating,let s=a.song {like(s,to:!a.liked)}}
+    // Several selected songs go together.
+    @objc private func likeSelected(){if p.picks.many {if !delegate.repeating {p.picks.like(!p.picks.liked)};return};let a=take();if !delegate.repeating,let s=a.song {like(s,to:!a.liked)}}
     @objc private func likeCurrent(){let a=take();if !delegate.repeating,let s=a.now {like(s,to:!a.loved)}}
-    @objc private func removeSelected(){let a=take();if !delegate.repeating,let s=a.song {on(s,a.row,a.list){remove($0)}}}
+    @objc private func removeSelected(){if p.picks.many {if !delegate.repeating {p.picks.remove()};return};let a=take();if !delegate.repeating,let s=a.song {on(s,a.row,a.list){remove($0)}}}
     @objc private func moveUp(){let a=take();if let s=a.song {on(s,a.row,a.list){nudge($0,-1)}}}
     @objc private func moveDown(){let a=take();if let s=a.song {on(s,a.row,a.list){nudge($0,1)}}}
     @objc private func renameShown(){startRename()}
-    @objc private func newList(){creating=take().song}
-    @objc private func addSelected(_ i:NSMenuItem){if let s=take().song,let l=lists?.first(where:{$0.key==i.representedObject as? String}) {add(s,to:l)}}
+    @objc private func newList(){if p.picks.many {p.picks.newList()} else {creating=take().song}}
+    @objc private func addSelected(_ i:NSMenuItem){if p.picks.many {if let l=lists?.first(where:{$0.key==i.representedObject as? String}) {p.picks.add(p.picks.songs,to:l)};return};if let s=take().song,let l=lists?.first(where:{$0.key==i.representedObject as? String}) {add(s,to:l)}}
 }
 
 // MARK: A sign-in from before likes and edits
@@ -635,21 +767,23 @@ struct RowMenu:View {
     }
 }
 /// Lets rows be dragged to a new place, with a line where the song will land.
+/// From any list they can be carried to a playlist in the sidebar, see Carry.swift.
 struct Reorder:ViewModifier {
-    let e:Edit?
+    let p:Player,e:Edit?
     @GestureState private var on=false
     func body(content:Content)->some View {
         content.coordinateSpace(.named("rows"))
             .simultaneousGesture(DragGesture(minimumDistance:6,coordinateSpace:.named("rows")).updating($on){_,s,_ in s=true}
-                .onChanged{e?.dragged(from:$0.startLocation.y,to:$0.location.y)}.onEnded{_ in e?.dropped()},including:e==nil ? .subviews:.all)
-            .onChange(of:on){if !on {e?.drag.from=nil}}   // also when the system ends the drag
+                .onChanged{p.carry.rows($0.startLocation.y,$0.location,e)}.onEnded{_ in p.carry.drop(e)},including:p.canEdit ? .all:.subviews)
+            .simultaneousGesture(DragGesture(minimumDistance:6,coordinateSpace:.global).onChanged{p.carry.move($0.location)},including:p.canEdit ? .all:.subviews)
+            .onChange(of:on){if !on {e?.drag.from=nil;p.carry.cancel()}}   // also when the system ends the drag
             .overlay(alignment:.top){if let e {DropLine(d:e.drag)}}
     }
 }
 struct DropLine:View {
     @ObservedObject var d:Drag
     var body:some View {
-        if let from=d.from {
+        if let from=d.from,!d.away {
             ZStack(alignment:.top){
                 RoundedRectangle(cornerRadius:5).fill(ground.opacity(0.6)).frame(height:Edit.rowHeight).offset(y:CGFloat(from)*Edit.rowHeight)
                 Capsule().fill(accent).frame(height:2).offset(y:CGFloat(d.to)*Edit.rowHeight-1)
@@ -673,6 +807,7 @@ struct ListTitle:View {
     }
 }
 struct NewList:View {
+    @ObservedObject var look=Look.shared   // see Tinted
     let e:Edit
     @State private var name=""
     var empty:Bool {name.trimmingCharacters(in:.whitespaces).isEmpty}

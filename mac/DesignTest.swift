@@ -76,6 +76,7 @@ func testDesign(_ p:Player,_ view:NSView,_ songs:[Object],_ capture:(String)->Vo
     }else{want(false,"no list")}
     p.openQueue();turn(0.5);capture("playlist-queue");p.showQueue=false
     testLook(p,pixel,capture,&bad)
+    testThemes(p,view,pixel,capture,&bad)
     testGlide(p,capture,&bad)
     p.navigate("liked");turn(0.4);capture("liked")
     // The smallest window

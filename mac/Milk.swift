@@ -356,7 +356,8 @@ final class Milk:ObservableObject {
     var going=false {didSet{if going != oldValue {update()}}}
     var size=CGSize.zero                                         // in pixels
     var seconds=20.0                                             // each preset
-    var fps:Int {let set=defaults.integer(forKey:"milkFPS");return ProcessInfo.processInfo.isLowPowerModeEnabled ? min(30,set==0 ? 60:set):set==0 ? 60:max(10,min(120,set))}
+    var saving={ProcessInfo.processInfo.isLowPowerModeEnabled}
+    var fps:Int {let set=defaults.integer(forKey:"milkFPS");return saving() ? min(30,set==0 ? 60:set):set==0 ? 60:max(10,min(120,set))}
     var steady=60   // pictures without trouble before a helper counts as sound
     var most=400_000_000   // bytes. Each preset leaves about half a megabyte behind in the library or OpenGL, so above this the helper starts afresh
     var mostPixels=2_300_000.0   // a full HD screen. MilkDrop's soft shapes gain nothing above it
@@ -413,7 +414,7 @@ final class Milk:ObservableObject {
     func lock(){locked.toggle();since=0}
     func star(){if let i=presets.now {objectWillChange.send();presets.star(i)}}
     var starred:Bool {presets.now.map{presets.stars.contains(presets.items[$0].path)} ?? false}
-    /// Asked before the visualizer looks at a key. L and R are not used: they mean lyrics and repeat everywhere else in the app.
+    /// Asked before the visualizer looks at a key. L, R and F are not used: they mean lyrics, repeat and full-screen lyrics everywhere else in the app. D is for a favourite, as ⌘D is for a song.
     func key(_ e:NSEvent,typing:Bool=false)->Bool {
         let f=e.modifierFlags.intersection([.command,.option,.control,.shift]),c=e.charactersIgnoringModifiers?.lowercased() ?? "",enter=[36,76].contains(e.keyCode)
         if f == .command && c=="f" {if state == .ready && !e.isARepeat {listing.toggle()};return true}   // or it would search the list behind
@@ -428,8 +429,8 @@ final class Milk:ObservableObject {
         }
         if typing {return false}
         if enter && state == .ask {if !e.isARepeat {agree()};return true}
-        guard state == .ready,let act=["n":forward,"p":backward,"x":random,"k":lock,"f":star][c] else{return false}
-        if !e.isARepeat {act();if c != "k" && c != "f" {AccessibilityNotification.Announcement(name).post()}}
+        guard state == .ready,let act=["n":forward,"p":backward,"x":random,"k":lock,"d":star][c] else{return false}
+        if !e.isARepeat {act();if c != "k" && c != "d" {AccessibilityNotification.Announcement(name).post()}}
         return true
     }
 
@@ -522,7 +523,7 @@ final class Milk:ObservableObject {
 
     // MARK: its place in the visualizer
     static let id="MilkDrop"
-    private static let shared=Milk(hidden ? FileManager.default.temporaryDirectory.appendingPathComponent("milk-\(getpid())"):player.folder.appendingPathComponent("milk"))
+    static let shared=Milk(hidden ? FileManager.default.temporaryDirectory.appendingPathComponent("milk-\(getpid())"):player.folder.appendingPathComponent("milk"))
     /// Empty if the app was built without the library. Nothing else exists until MilkDrop is picked.
     static var others:[Visual.Other] {FileManager.default.fileExists(atPath:library.path) ? [other(shared)]:[]}
     static func other(_ m:@autoclosure @escaping ()->Milk)->Visual.Other {
@@ -532,7 +533,7 @@ final class Milk:ObservableObject {
                 m.hear={[weak v] since in guard let s=v?.ear,s.state == .on,s.hearing else{return (since,[])};return newest(s.tone,since,lift:s.lift)}
                 m.unfocus={[weak v] in v?.window()?.makeFirstResponder(nil)}
                 m.open()
-            },going:{m().going=$0},close:{m().close()},key:{m().key($0,typing:$1)},busy:{let m=m();return m.listing || m.state != .ready})
+            },going:{m().going=$0},close:{m().close()},key:{m().key($0,typing:$1)},needs:{switch m().state {case .ask,.failed:true;case .opening,.ready:false}},watch:Deferred{m().objectWillChange}.eraseToAnyPublisher(),busy:{let m=m();return m.listing || m.state != .ready})
     }
 }
 
@@ -635,7 +636,7 @@ struct MilkBar:View {
             stageButton("chevron.right","Next preset  N"){m.forward()}
             stageButton("shuffle","Random preset  X"){m.random()}
             stageButton(m.locked ? "lock.fill":"lock.open","Keep this preset  K",on:m.locked){m.lock()}
-            stageButton(m.starred ? "star.fill":"star","Favourite preset  F",on:m.starred){m.star()}
+            stageButton(m.starred ? "star.fill":"star","Favourite preset  D",on:m.starred){m.star()}
             stageButton("magnifyingglass","Search presets  ⌘F",on:m.listing){m.listing.toggle()}
         }
     }
@@ -662,7 +663,7 @@ private struct MilkRow:View,Equatable {
                     .lineLimit(1).frame(maxWidth:.infinity,alignment:.leading).contentShape(Rectangle())
             }.buttonStyle(.plain).accessibilityLabel(name).accessibilityAddTraits(on ? .isSelected:[])
             Button(action:mark){Image(systemName:star ? "star.fill":"star").foregroundStyle(star ? Ink.accent:Ink.second).frame(width:28,height:28).contentShape(Rectangle())}
-                .buttonStyle(.plain).accessibilityLabel(tr("Favourite preset")+", "+name).accessibilityAddTraits(star ? .isSelected:[])
+                .buttonStyle(.plain).help(tr("Favourite preset")).accessibilityLabel(tr("Favourite preset")+", "+name).accessibilityAddTraits(star ? .isSelected:[])
         }.padding(.horizontal,12).frame(height:42).background(at ? Ink.hover:.clear)
     }
 }
@@ -687,7 +688,7 @@ struct MilkList:View {
                         }
                     }
                 }.onChange(of:p.at){if p.found.indices.contains(p.at) {to.scrollTo(p.found[p.at])}}
-            }.overlay{if p.found.isEmpty {Text(p.starsOnly && p.stars.isEmpty ? "No favourites yet. Press F while a preset plays.":"Nothing found").font(Face.second).foregroundStyle(Ink.second)}}
+            }.overlay{if p.found.isEmpty {Text(p.starsOnly && p.stars.isEmpty ? "No favourites yet. Press D while a preset plays.":"Nothing found").font(Face.second).foregroundStyle(Ink.second)}}
             HStack{
                 Text(String(format:tr("%lld presets"),locale:.current,p.found.count)).foregroundStyle(Ink.second)
                 Spacer()

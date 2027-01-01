@@ -191,6 +191,7 @@ func testLang(_ view:NSView){
         alone("devices",Panel(p:p).devices,most:NSSize(width:334,height:480))
         alone("newlist",NewList(e:p.edit ?? Edit(p)),most:NSSize(width:600,height:480))
         want(w.frame.size==small,"the smallest window became \(w.frame.size)")
+        for g in Settings.groups {SettingsWindow.model.find=tr(g.title);alone("settings-"+g.title.prefix(4).lowercased(),SettingsView(m:SettingsWindow.model).frame(height:640),most:NSSize(width:560,height:640))};SettingsWindow.model.find=""
         if let f=KeysWindow.open {f.close()};alone("keys",KeysView(groups:keyLines()),most:NSSize(width:770,height:760))
         #if SOUND
         let d=UserDefaults(suiteName:"local.benjaminx.Needle.langtest")!;let s=Sound(p,FakeSound(),d);alone("sound",SoundView(s:s,levels:s.levels),most:NSSize(width:600,height:700));d.removePersistentDomain(forName:"local.benjaminx.Needle.langtest")

@@ -77,6 +77,8 @@ func runWebTest()->Never {
     r=ask(w,"shows","0");s=rows(r);check(s.map{$0.key}==["sh0"] && s[0].kind=="show" && s[0].artist=="60 episodes" && s[0].detail=="About  it" && more(r)==true,"saved podcasts",r)
     r=ask(w,"show","sh1:50");s=rows(r);check(s.map{$0.key}==["ep53","ep51"] && s.allSatisfy{$0.kind=="episode" && $0.album=="Show 1" && $0.albumID=="sh1" && $0.detail=="Line two" && $0.seconds==60} && s[0].date=="2026-01-26" && more(r)==false && about(r,"show")?.key=="sh1","a podcast's episodes",r)
     r=ask(w,"search","talk");check(part(r,"songs").map{$0.key}==["t1"] && part(r,"shows").map{$0.key}==["sh1"] && part(r,"episodes").map{$0.kind}==["episode"] && log("GET /v1/search").count==1,"search finds podcasts in the same request",r)
+    for (v,want) in [("track:c++ x","t1"),("album:big: one","al6"),("playlist:x","pl6")] {let f=rows(ask(w,"find",v));check(f.map{$0.key}==[want] && q(log("GET /v1/search").last!)["q"]==String(v[v.index(after:v.firstIndex(of:":")!)...]),"the best match for "+v,f)}
+    check(error(ask(w,"find","user:x"))==Web.failed,"and no other kind")
     w=client();r=ask(w,"artist","ann");s=part(r,"albums")
     check(about(r,"artist").map{$0.kind=="artist" && $0.key=="ann" && $0.title=="Ann \"A\" & Co" && $0.cover=="https://i.scdn.co/160"} ?? false,"an artist",r)
     check(part(r,"songs").map{$0.key}==["t1"],"only songs by this artist, not by a namesake",part(r,"songs"))
@@ -120,7 +122,21 @@ func runWebTest()->Never {
     r=ask(w,"plCreate"," Road: trip ");let made=(r["data"] as? Object).flatMap(Song.init)
     check(made.map{$0.key=="new" && $0.title=="Road: trip" && $0.kind=="playlist" && $0.own && $0.mine && $0.artist=="Ben"} ?? false && body(log("POST /v1/me/playlists").last)["public"] as? Bool==false,"makes a private playlist",r)
     r=ask(w,"plRename","mine:A: b");check(r["data"] is NSNull && body(log("PUT /v1/playlists/mine").last)["name"] as? String=="A: b" && log("PUT /v1/playlists/mine").last?["path"] as? String=="/v1/playlists/mine","renames, colons and all",r)
-    var refused=0;let before=log().count;for (op,v) in [("like",""),("plAdd","mine"),("plAdd","mine:../x"),("plAdd","mine:t1:x"),("plAdd","mine:t1:-1"),("plRemove",":t1"),("plMove","mine:1"),("plMove","mine:-1:2"),("plMove","mine:a:2"),("plCreate","  "),("plRename","mine: "),("plRename","mine")] where ask(w,op,v)["error"] != nil {refused+=1}
+    // Several songs in one request
+    _=ask(w,"plAdd","mine:t8,t9,t10:1");check(songs()==["t1","t8","t9","t10","t3","t7"] && body(log("POST /v1/playlists/mine/items").last)["position"] as? Int==1,"adds several songs at a place",songs())
+    _=ask(w,"plMove","mine:1:5:t8,t9");check(songs()==["t1","t10","t3","t8","t9","t7"] && body(log("PUT /v1/playlists/mine/items").last)["range_length"] as? Int==2,"moves songs that stand together",songs())
+    let puts2=log("PUT /v1/playlists/mine/items").count;r=ask(w,"plMove","mine:0:5:t1,t2");check(error(r).contains("changed somewhere else") && log("PUT /v1/playlists/mine/items").count==puts2,"looks at every song it is about to move",r)
+    let drops=log("DELETE /v1/playlists/mine/items").count;_=ask(w,"plRemove","mine:t8,t9,t10");check(songs()==["t1","t3","t7"] && log("DELETE /v1/playlists/mine/items").count==drops+1,"removes several in one request",songs())
+    _=ask(w,"unlike","t1,t2");check(log("DELETE /v1/me/library").last.map(q)?["uris"]=="spotify:track:t1,spotify:track:t2","several likes in one request")
+    r=ask(w,"plEdit","mine:{\"description\":\"a: b\",\"public\":false}");let sent0=log("PUT /v1/playlists/mine").last;check(r["data"] is NSNull && sent0?["path"] as? String=="/v1/playlists/mine" && body(sent0)["description"] as? String=="a: b" && body(sent0)["public"] as? Bool==false && body(sent0)["name"]==nil,"changes only the details given",body(sent0))
+    for (op,m) in [("follow","PUT"),("unfollow","DELETE")] {r=ask(w,op,"abc");check(r["data"] is NSNull && log(m+" /v1/me/library").last.map(q)?["uris"]=="spotify:playlist:abc",op,r)}
+    check(linked?.detail=="A &amp; B" && linked?.visible==true,"what a playlist says about itself, and whether others see it")
+    r=ask(w,"contexts");check(r["data"] as? [String:Int]==["playlist:p1":1793008800,"album:al":1793008800],"when lists were last played",r)
+    s=rows(ask(w,"news"));check(s.map{$0.key}==["ep80","ep70","ep81","ep71"] && s[0].album=="Show 8","the newest episodes of saved podcasts, without old ones or a podcast that failed",s.map{$0.key})
+    s=rows(ask(w,"albums"));check(s.first?.added==1793008800 && s.first?.date=="2026-10-05","when an album was saved and when it came out",s.first as Any)
+    let far=(0..<101).map{"t\($0)"}.joined(separator:",")
+    var refused=0;for (op,v) in [("plAdd","mine:"+far),("plRemove","mine:"+far),("like",far),("plAdd","mine:t1,,t2"),("plRemove","mine:t1,../x"),("plEdit","mine:{"),("plEdit","mine:{\"name\":\" \"}"),("plMove","mine:0:2:t1,")] {let n=log().count;if ask(w,op,v)["error"] != nil && log().count==n {refused+=1}};check(refused==8,"nor one that is too long or broken",refused)
+    refused=0;let before=log().count;for (op,v) in [("like",""),("plAdd","mine"),("plAdd","mine:../x"),("plAdd","mine:t1:x"),("plAdd","mine:t1:-1"),("plRemove",":t1"),("plMove","mine:1"),("plMove","mine:-1:2"),("plMove","mine:a:2"),("plCreate","  "),("plRename","mine: "),("plRename","mine")] where ask(w,op,v)["error"] != nil {refused+=1}
     check(refused==12 && log().count==before,"half a request is never sent",refused)
     w=client(rules:[["match":"PUT /v1/me/library","status":403]],scope:full);check(error(ask(w,"like","a")).contains("denied") && ask(w,"like","b")["error"]==nil,"a refused change does not block the next")
     // A read that began before a change must not answer one that began after it.

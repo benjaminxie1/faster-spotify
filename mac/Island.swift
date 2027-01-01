@@ -56,7 +56,7 @@ final class Island:NSPanel {
         state=IslandState(place)
         super.init(contentRect:place.rest,styleMask:[.borderless,.nonactivatingPanel],backing:.buffered,defer:true)
         level = .statusBar;isOpaque=false;backgroundColor = .clear;hasShadow=false
-        hidesOnDeactivate=false;isReleasedWhenClosed=false;animationBehavior = .none;isMovable=false
+        hidesOnDeactivate=false;isReleasedWhenClosed=false;allowsToolTipsWhenApplicationIsInactive=true;animationBehavior = .none;isMovable=false
         appearance=NSAppearance(named:.darkAqua);title=tr("Island Player");conceal(self)
         p.$now.combineLatest(p.$playing,p.$ready).receive(on:DispatchQueue.main).sink{[weak self] in self?.update($2 ? $0:nil,$1)}.store(in:&watch)
         NotificationCenter.default.publisher(for:NSApplication.didChangeScreenParametersNotification).sink{[weak self] _ in self?.moved()}.store(in:&watch)
@@ -151,6 +151,7 @@ final class IslandHost:NSHostingView<IslandView> {
     override func mouseExited(with e:NSEvent){super.mouseExited(with:e);island?.leave()}
 }
 struct IslandView:View {
+    @ObservedObject var look=Look.shared   // see Tinted
     @ObservedObject var s:IslandState
     let p:Player,grow:()->Void,shrink:()->Void   // p is not observed: only for commands and the clock
     var body:some View {
@@ -191,7 +192,7 @@ struct IslandView:View {
                             if !song.artist.isEmpty {Text(song.artist).font(.system(size:12)).foregroundStyle(Ink.second)}
                         }.lineLimit(1).frame(maxWidth:.infinity,alignment:.leading)
                     }.contentShape(Rectangle())
-                }.buttonStyle(.plain).accessibilityElement(children:.ignore).accessibilityAddTraits(.isButton).accessibilityLabel(song.title+", "+song.artist).accessibilityHint("Opens Faster Spotify").accessibilityAction{delegate.show()}
+                }.buttonStyle(.plain).accessibilityElement(children:.ignore).accessibilityAddTraits(.isButton).accessibilityLabel(song.title+", "+song.artist).help("Opens Faster Spotify").accessibilityHint("Opens Faster Spotify").accessibilityAction{delegate.show()}
                 if let on=s.liked {heart(on,on ? "Unlike":"Like"){p.edit?.like(song)}}
             }
             Scrubber(p:p,clock:p.clock,total:song.seconds).padding(.horizontal,-10).padding(.top,7).padding(.bottom,3)

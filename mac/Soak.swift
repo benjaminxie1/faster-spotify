@@ -30,7 +30,7 @@ func footprintMB()->Double {
 func liveBlocks()->Int {var s=malloc_statistics_t();malloc_zone_statistics(nil,&s);return Int(s.blocks_in_use)}
 func soak(){
     setbuf(stdout,nil)
-    let p=player,cycles=1200,step=0.035
+    let p=player,cycles=Int(ProcessInfo.processInfo.environment["SOAK_CYCLES"] ?? "") ?? 1200,step=0.035
     p.mini=true
     p.thisMac=false
     var serial=0
@@ -56,12 +56,13 @@ func soak(){
     func cycle(_ n:Int){
         if n>0 && n%(cycles/12)==0 {marks.append(footprintMB());live.append(liveBlocks());FileHandle.standardError.write(Data(String(format:"cycle %d  %.1f MB  live %d  covers %d\n",n,marks.last!,live.last!,FakeArt.served).utf8))}
         guard n<cycles else{
-            // Drop the warm-up third, then compare the start and end of the rest.
-            let rest=marks.suffix(8),early=rest.prefix(3).min()!,late=rest.suffix(3).min()!
-            // Live allocations: the last five marks against the five before. Good builds grew by 8,700 at most, ones that leaked fonts by 12,500 or more.
-            let mean={(a:ArraySlice<Int>) in a.reduce(0,+)/a.count},more=mean(live.suffix(5))-mean(live.suffix(10).prefix(5)),kept=more<10500
+            // Drop the warm-up, then compare the start and end of the rest. Caches are full after about 2,000 changes (57 to 60 MB, and still there after 9,000), so a long run drops its first half.
+            let long=cycles>1200,rest=marks.suffix(long ? 6:8),early=rest.prefix(3).min()!,late=rest.suffix(3).min()!
+            // Live allocations: the lowest of the last five marks against the lowest of the five before, since they swing by 25,000 in between. Good builds grew by 8,700 at most, ones that leaked fonts by 12,500 or more.
+            let more=live.suffix(5).min()!-live.suffix(10).prefix(5).min()!,kept=more<10500*max(1,cycles/1200)   // AppKit itself leaves about 5 behind for each change, whenever a page with a scroll view closes: 0.8 did the same
             print("allocations \(kept ? "PASS":"FAIL"): \(more) more, of \(live.last!)")
             let ok=late-early<3 && kept
+            print("MB along the way:",marks.map{String(format:"%.0f",$0)}.joined(separator:" "));print("allocations along the way:",live.map{String($0/1000)}.joined(separator:" "))
             print(String(format:"soak %@: %.1f MB -> %.1f MB over %d song changes, %d covers",late-early<3 ? "PASS":"FAIL",early,late,cycles,FakeArt.served))
             exit(ok ? 0:1)
         }

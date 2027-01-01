@@ -92,7 +92,12 @@ final class Clickable<V:View>:NSHostingView<V> {override func acceptsFirstMouse(
 func testPlaces(_ p:Player,_ shot:(String)->Void){
     let old=p.transport,mac=p.thisMac,song0=p.now,w=delegate.w!;var bad=[String](),held=[(id:Any,op:String,value:String)]()
     func want(_ ok:Bool,_ why:@autoclosure ()->String){if !ok {bad.append(why())}}
-    p.transport={let m=try! JSONSerialization.jsonObject(with:$0) as! Object;held.append((m["id"]!,m["op"] as! String,m["value"] as! String))}
+    var news=[Object](),newsAsked=0   // Home asks for new episodes when the rest of it is there
+    p.transport={
+        let m=try! JSONSerialization.jsonObject(with:$0) as! Object
+        if m["op"] as! String=="news" {newsAsked+=1;p.receive(["id":m["id"]!,"data":news]);return}
+        held.append((m["id"]!,m["op"] as! String,m["value"] as! String))
+    }
     func answer(_ op:String,_ data:Any?){
         guard let i=held.firstIndex(where:{$0.op==op}) else{bad.append("nothing asked for \(op): \(held.map{$0.op})");return}
         let h=held.remove(at:i);p.receive(data.map{["id":h.id,"data":$0]} ?? ["id":h.id,"error":"offline"])
@@ -116,6 +121,7 @@ func testPlaces(_ p:Player,_ shot:(String)->Void){
     fresh();p.navigate("home");want(held.map{$0.op}==["recent","albums","lists"] && p.busy,"Home asked for \(held.map{$0.op})");shot("home-loading")
     answer("lists",lists);want(!p.busy && p.parts.map{$0.title}==["Your playlists"],"Home waits for every part")
     answer("recent",songs);answer("albums",["items":albums,"more":true] as Object)
+    want(newsAsked==1,"Home asked for new episodes \(newsAsked) times")
     want(p.parts.map{$0.title}==["Recently played","Your albums","Your playlists"] && p.parts.map{$0.count}==[8,12,5] && p.rows[5].kind=="liked" && p.rows[1].title=="After Hours" && p.selected==0,"Home shows \(p.parts)")
     turn();shot("home")
     p.navigate("albums");want(held.isEmpty && p.rows.count==14 && p.more,"Albums did not use what Home had loaded");turn();shot("albums")
@@ -133,6 +139,11 @@ func testPlaces(_ p:Player,_ shot:(String)->Void){
     p.open(Song(["id":"liked","name":"Liked Songs","kind":"liked"])!);want(p.section=="liked","the Liked Songs tile opened \(p.section)")
     fresh();p.now=nil;p.navigate("home");p.rows=[Song(["id":"liked","name":"Liked Songs","kind":"liked"])!];p.selected=0;held=[];p.toggle();want(p.section=="liked" && !held.contains{$0.op=="list"},"Play on the Liked Songs tile sent \(held.map{$0.op})")
     want([4,5,11,12,17,18,23].map{greeting($0)}==["Good evening","Good morning","Good morning","Good afternoon","Good afternoon","Good evening","Good evening"],"greetings")
+    // New episodes, last on the page, and only after the rest
+    news=(0..<5).map{["id":"ep\($0)","name":["The baker","Last tram home"][$0%2],"kind":"episode","date":"2026-12-2\($0)","duration_ms":1800000,"artists":[["name":"Night Shift","id":""]],"album":["name":"Night Shift","id":"sh0","artwork":"https://i.scdn.co/image/cover2"] as Object]};newsAsked=0
+    fresh();p.navigate("home");answer("lists",lists);answer("recent",songs);want(newsAsked==0,"new episodes made Home wait");answer("albums",["items":albums,"more":false] as Object)
+    want(p.parts.last==Part(title:"New episodes",start:25,count:5,look:.shelf,all:"shows") && p.rows[25].kind=="episode","Home's last part is \(String(describing:p.parts.last))");p.play(26);want(held.last?.op=="episode" && held.last?.value=="ep1","an episode on Home sent \(held.last!)")
+    p.selected=25;turn();shot("home-news");p.navigate("liked");p.history(-1);want(newsAsked==1,"asked for new episodes again within minutes");news=[]
     // Home: errors, nothing there, and leaving before the replies
     fresh();p.navigate("home");let said=p.notice;for op in ["recent","albums","lists"] {answer(op,nil)}
     want(p.message=="offline" && p.notice==said+1 && !p.busy && p.rows.isEmpty,"Home without a connection says '\(p.message)' \(p.notice-said) times");turn();shot("home-error")
@@ -239,7 +250,7 @@ func testEditing(_ p:Player,_ songs:[Object],_ capture:(String)->Void){
         case "playlist","liked":
             let all=op=="liked" ? saved.sorted():lists[v[0]]!,at=Int(v.last!)!
             say(["more":all.count>at+50,"total":all.count,"items":all.enumerated().dropFirst(at).prefix(50).filter{!$1.hasPrefix("x")}.map{song($1).merging(["position":$0]){$1}}] as Object)
-        case "plAdd":if v.count>2 {lists[v[0]]!.insert(v[1],at:Int(v[2])!)} else {lists[v[0]]!.append(v[1])};say(NSNull())
+        case "plAdd":let some=v[1].split(separator:",").map(String.init);if v.count>2 {lists[v[0]]!.insert(contentsOf:some,at:Int(v[2])!)} else {lists[v[0]]!+=some};say(NSNull())
         case "plRemove":lists[v[0]]!.removeAll{$0==v[1]};say(NSNull())
         case "plMove":
             let from=Int(v[1])!,to=Int(v[2])!
@@ -289,7 +300,7 @@ func testEditing(_ p:Player,_ songs:[Object],_ capture:(String)->Void){
 
     // Moving: positions, held keys, refusal
     open("mine");p.selected=1;e.move(1,to:4);want(keys()==["test0","test2","test3","test1","test4","test5","test6","test7"] && p.selected==3,"moved to \(keys())")
-    want(log.contains("plMove mine:1:4:test1"),"sent \(log)");rest();want(keys()==lists["mine"]! && ops("playlist").count==1,"after a move the page is not Spotify's: \(log)")
+    want(log.contains("plMove mine:1:4:test1"),"sent \(log)");for _ in 0..<20 where keys() != lists["mine"]! || ops("playlist").count<1 {rest()};want(keys()==lists["mine"]! && ops("playlist").count==1,"after a move the page is not Spotify's: \(log)")
     open("mine");hold=true;for i in 1..<6 {e.nudge(i,1)};want(ops("plMove")==["plMove mine:1:3:test1"],"held key sent \(ops("plMove"))");release();hold=false;release();rest()
     want(lists["mine"]!.firstIndex(of:"test1")==6 && keys()==lists["mine"]! && ops("plMove").count==2,"a held key ended at \(lists["mine"]!)")
     open("mine");hold=true;e.move(0,to:3);e.move(5,to:0);refuse=["plMove"];release();want(keys()==mine && p.message=="Spotify said no","refused moves left \(keys())");want(ops("plMove").count==1,"the second move was sent after a refusal");hold=false;rest()
@@ -488,9 +499,15 @@ func testControls(_ p:Player,_ songs:[Object],_ sent:@escaping ()->[String],_ do
         check(!seen.isEmpty,"accessibility: no window to read");func find(_ name:String)->Item? {seen.first{$0.name==name}}
         let bare=seen.filter{["AXButton","AXSlider","AXTextField","AXUnknown"].contains($0.role) && $0.name.isEmpty && $0.actions != ["AXShowMenu","AXConfirm"]}
         print("UNNAMED",bare.count,bare.map{$0.role+" "+$0.value});print("READ",seen.filter{!$0.name.isEmpty}.count);print("CONTROLS",seen.filter{!$0.name.isEmpty}.map{$0.name})
+        // What only shows an icon says what it does under the pointer.
+        let mute=seen.filter{["AXButton","AXMenuButton","AXPopUpButton"].contains($0.role) && !$0.name.isEmpty && (get($0.el,"AXHelp") as? String ?? "").isEmpty}
+        // Rows, tabs and pages show their name already.
+        let silent=mute.map{$0.name}.filter{!$0.contains(", ") && !["Home","Search","Playlists","Albums","Podcasts","Last 50","On this Mac"].contains($0)}
+        check(silent.isEmpty,"icons without a label under the pointer: \(silent)")
         let row=find("Slow Motion, Ellis Park, Side B, 3:27")
         let editing=["Like","Unlike","Remove","Rename","Move","playlist"]
-        check(!seen.contains{i in i.name != "Liked Songs, Playlist" && i.name != "Playlists" && editing.contains{w in i.name.contains(w) || i.actions.contains{$0.contains(w)}}},"an edit control is there without permission")
+        // The library's rows can be moved without one: their order is this Mac's own.
+        check(!seen.contains{i in i.name != "Liked Songs, Playlist" && i.name != "Playlists" && editing.contains{w in i.name.contains(w) || !(w=="Move" && i.name.contains(", Playlist, ")) && i.actions.contains{$0.contains(w)}}},"an edit control is there without permission")
         act(row,"Add to queue");main{expect(["add"],"row: add to queue")}
         act(find("Night Crossing, June Hollow, First Light, 3:14"),"AXPress");main{expect(["track"],"row: play")}
         check(find("Night Crossing, June Hollow, First Light, 3:14")?.value=="Now playing","row says \(find("Night Crossing, June Hollow, First Light, 3:14")?.value ?? "-")")
@@ -596,12 +613,12 @@ func test(_ view:NSView) {
                                     // From a timer: inside a block on the main queue, other blocks on it would never run.
                                     Timer.scheduledTimer(withTimeInterval:0,repeats:false){_ in
                                     testPlaces(p,capture);testPodcasts(p,capture);testFiles(p,capture);testFileMeets(p);testDesign(p,view,songs,capture)
-                                    testEditing(p,songs,capture);testOrder(p,view,capture)
+                                    testEditing(p,songs,capture);testOrder(p,view,capture);testLists(p,view,capture)
 #if SOUND
                                     if ProcessInfo.processInfo.environment["VISUAL"] != "skip" {testVisual(capture)}
 #endif
                                     testControls(p,songs,{commands}){RunLoop.main.perform{
-                                    testKeys(p,songs,capture);testPalette(p,songs);testIsland(p,songs)
+                                    testKeys(p,songs,capture);testPalette(p,songs);testIsland(p,songs);testSystem(p,songs)
                                     print("PASS",commands)
                                     if CommandLine.arguments.contains("--hold") {
                                         p.showQueue=false;p.query="";p.tab="recent";p.load()

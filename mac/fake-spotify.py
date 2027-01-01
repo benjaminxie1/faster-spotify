@@ -16,17 +16,23 @@ def edit(method,path,body):
         if method=="POST": at=body.get("position",len(mine)); mine[at:at]=[int(x.split(":t")[-1]) for x in body["uris"]]
         if method=="DELETE": mine[:]=[i for i in mine if f"spotify:track:t{i}" not in [x["uri"] for x in body["items"]]]
         if method=="PUT":
-            a,b=body["range_start"],body["insert_before"]; x=mine.pop(a); mine.insert(b-1 if b>a else b,x)
+            a,b,n=body["range_start"],body["insert_before"],body.get("range_length",1); x=mine[a:a+n]; del mine[a:a+n]; at=b-n if b>a else b; mine[at:at]=x
         return {"snapshot_id":"s"}
     return None
 def reply(method,path,q):
     n=int(q.get("offset",0)); lim=int(q.get("limit",50))
+    if path=="/v1/me/shows" and lim==8: return {"items":[{"added_at":"2026-10-26T10:00:00Z","show":show(i)} for i in (7,8,9)],"next":"more"}   # the newest episodes on Home
+    if path in("/v1/shows/sh7/episodes","/v1/shows/sh8/episodes"):
+        day=lambda d:time.strftime("%Y-%m-%d",time.gmtime(time.time()-d*86400))
+        return {"items":[episode(int(path[12])*10+i,release_date=day(d)) for i,d in enumerate((1,5,60) if "sh7" in path else (0,3))]}
     if path=="/v1/me": return {"id":"ben","display_name":"Ben"}
-    if path=="/v1/me/albums": return {"items":[{"album":album(n)},None,{"album":None},{"album":album(n+1)}],"next":"more" if n==0 else None}
+    if path=="/v1/me/albums": return {"items":[{"added_at":"2026-10-26T10:00:00Z","album":album(n,release_date="2026-10-05")},None,{"album":None},{"album":album(n+1)}],"next":"more" if n==0 else None}
     if path=="/v1/me/shows": return {"items":[{"show":show(n)},None,{"show":None}],"next":"more" if n==0 else None}
     if path=="/v1/shows/sh1": return show(1)
     if path=="/v1/shows/sh1/episodes": return {"items":[episode(n+1),None,episode(n+3),episode(n+2,is_playable=False)],"next":"more" if n==0 else None}
     if path=="/v1/search" and q["q"]=="talk": return {"tracks":{"items":[track(1)]},"shows":{"items":[None,show(1)]},"episodes":{"items":[None,episode(4)]}}
+    if path=="/v1/search" and q["type"]=="album": return {"albums":{"items":[None,album(6),album(7)]}}
+    if path=="/v1/search" and q["type"]=="playlist": return {"playlists":{"items":[None,{"id":"pl6","name":"List 6","owner":{"display_name":"Ben","id":"ben"}}]}}
     if path=="/v1/me/library/contains": return [x.endswith("1") for x in q["uris"].split(",")]
     if path=="/v1/albums/big": return album(1,id="big",tracks={"items":[short(i) for i in range(20)],"next":"more"})
     if path=="/v1/albums/big/tracks": return {"items":[short(i) for i in range(n,min(n+lim,70))],"next":"more" if n+lim<70 else None}
@@ -37,10 +43,10 @@ def reply(method,path,q):
     if path=="/v1/search" and q["q"].startswith("artist:"): return {"tracks":{"items":[track(1,artists=[{"name":"Bob","id":"bob"},{"name":"Ann","id":"ann"}]),None,track(2,artists=[{"name":"Ann","id":"other"}])]}}
     if path=="/v1/playlists/mine/items": return {"items":[{"item":track(i)} for i in mine[n:n+lim]],"next":None}
     if path=="/v1/search": return {"tracks":{"items":[track(1),track(2,is_playable=False),track(3,linked_from={"id":"orig"}),track(4,id=None)]}}
-    if path=="/v1/me/player/recently-played": return {"items":[{"track":track(1)},{"track":track(2)},{"track":track(9,name="Song 1")}]}
+    if path=="/v1/me/player/recently-played": return {"items":[{"track":track(1),"played_at":"2026-10-26T10:00:00.123Z","context":{"uri":"spotify:playlist:p1"}},{"track":track(2),"played_at":"2026-10-26T09:00:00Z","context":None},{"track":track(9,name="Song 1"),"played_at":"2026-10-26T08:00:00Z","context":{"uri":"spotify:playlist:p1"}}]}
     if path=="/v1/me/tracks": return {"total":52,"items":[{"added_at":"2026-10-26T10:00:00Z","track":track(n+i)} for i in range(2)],"next":"more" if n==0 else None}
     if path=="/v1/me/playlists": return {"total":120,"items":[{"id":f"p{i}","name":f"List {i}","owner":{"display_name":"Ben","id":"ben" if i==1 else "b"},"collaborative":i==2,"images":[{"url":"https://i.scdn.co/pl","width":None}]} for i in range(n,min(120,n+lim))]}
-    if path=="/v1/playlists/4uLU6hMCjMI75M1A2tKUQC": return {"id":path[14:],"name":"Linked","owner":{"id":"ben","display_name":"Ben"},"images":[]}
+    if path=="/v1/playlists/4uLU6hMCjMI75M1A2tKUQC": return {"id":path[14:],"name":"Linked","description":"A &amp; B","public":True,"owner":{"id":"ben","display_name":"Ben"},"images":[]}
     if path=="/v1/tracks/4uLU6hMCjMI75M1A2tKUQC": return track(7)
     if path.startswith("/v1/playlists/"): return {"total":55,"items":[{"added_at":"2026-10-26T10:00:00Z","added_by":{"id":"ben"},"item":track(1)},None,{"item":None},{"item":{"type":"episode","id":"e","name":"Talk"}},{"added_at":None,"added_by":{"id":"zed"},"track":track(2)}],"next":None}
     if path=="/v1/me/player/devices": return {"devices":[{"id":"d0","name":"Faster Spotify","is_restricted":False},{"id":"d1","name":"Phone","is_active":True,"is_restricted":False,"volume_percent":30},{"id":"d2","name":"Web Player (Firefox)","is_restricted":False,"volume_percent":50},{"id":"d3","name":"TV","is_restricted":True},{"id":None,"name":"Kitchen","type":"Speaker","is_restricted":True}]}

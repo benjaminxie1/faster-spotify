@@ -15,6 +15,7 @@ struct Song:Equatable {
     var own=false, mine=false        // a playlist the user may change; one they own, so may rename
     var bare=false                   // a music file without a title, named after the file: nothing to look up elsewhere
     var added=0, by=""               // when it was put in the list, in seconds since 1970, and who did
+    var visible:Bool?                // whether a playlist is public; nil when unknown
     var place:Int?                   // position in the whole playlist; rows leave out what can't be played
     init?(_ obj:Object) {
         guard let id=obj["id"] as? String, let title=obj["name"] as? String else {return nil}
@@ -26,7 +27,7 @@ struct Song:Equatable {
         artist=(obj["artists"] as? [Object])?.compactMap{$0["name"] as? String}.joined(separator:", ") ?? (obj["owner"] as? [String])?.first ?? ""
         seconds=(obj["duration"] as? Object)?["secs"] as? Int ?? (obj["duration_ms"] as? Int ?? 0)/1000
         kind=obj["kind"] as? String ?? (id.hasPrefix("spotify:episode:") ? "episode":"track");own=obj["own"] as? Bool ?? false;mine=obj["mine"] as? Bool ?? false;place=obj["position"] as? Int
-        added=when(obj["added_at"] as? String);by=obj["added_by"] as? String ?? ""
+        added=when(obj["added_at"] as? String);visible=obj["public"] as? Bool;by=obj["added_by"] as? String ?? ""
         date=obj["date"] as? String ?? "";detail=obj["detail"] as? String ?? ""
         albumID=(obj["album"] as? Object)?["id"] as? String ?? ""
         credits=(obj["artists"] as? [Object] ?? []).map{Credit(name:$0["name"] as? String ?? "",id:$0["id"] as? String ?? "")}
@@ -111,6 +112,11 @@ final class Player:ObservableObject {
     @Published var local=false       // a music file has the player, not Spotify
     lazy var library=Library(self)   // the sidebar, see Library.swift
     @Published var source=""         // where the music was started from: "liked", "playlist:key", "album:key" or empty
+    lazy var picks=Picks(self)       // several selected songs, see Picks.swift
+    lazy var carry=Carry(self)       // what is being dragged, see Carry.swift
+    lazy var diary=Diary(self,file:mock ? nil:folder.appendingPathComponent("history.jsonl"),defaults:mock ? nil:.standard)   // see Diary.swift
+    @Published var bigCover:Song?    // the cover shown large, see Details.swift
+    @Published var editing:Song?     // the playlist whose details are being changed
     lazy var order=Order(self)       // sorting and searching whole lists, see Order.swift
     var columns=1, pickColumns=2, lastFilled:Song?  // covers in a row of the grid, and of quick picks; the last song `filled` completed
     var pages=[String:Page](), shown="", edits=0
@@ -127,7 +133,7 @@ final class Player:ObservableObject {
         if editor==nil {editor=Edit(self)}
         return editor
     }
-    var freshFor:[String:Double]=["recent":15]   // seconds; other pages 60
+    var freshFor:[String:Double]=["recent":15,"history":0,"news":1800]   // seconds; other pages 60
     var helperTarget=""              // device the Web API currently points at
     lazy var soloist:Engine={
         let e=Engine(folder:folder);attach(e);return e
@@ -556,7 +562,7 @@ final class Player:ObservableObject {
     }
     func stop(){
         files.quit();files.last=nil
-        epoch+=1;generation+=1;choice+=1;deferred?.cancel();canEdit=false;offerEdit=false
+        epoch+=1;generation+=1;choice+=1;deferred?.cancel();canEdit=false;offerEdit=false;bigCover=nil;editing=nil
         if !mock {soloist.stop();web.stop()}
         resetVolume();dropStart();dropMatch();helperTarget="";thisMac=true;showSetup=false
         replies.removeAll();connecting=false;ready=false;busy=false
@@ -568,7 +574,7 @@ final class Player:ObservableObject {
         if !mock {MPNowPlayingInfoCenter.default().nowPlayingInfo=nil}
     }
     func signOut(){
-        stop();order.forgetAll()
+        stop();order.forgetAll();library.order.forget()
         web.defaults.removeObject(forKey:"connected")
         do {try web.signOut()} catch {status="Couldn’t remove saved sign-in. Check Application Support/Needle."}
     }
@@ -599,6 +605,7 @@ final class Player:ObservableObject {
             set(\.now,file ?? Song(d["item"] as? Object ?? [:]))
             if previous != now?.key && showQueue {reloadQueue()}
             if previous != now?.key && !mock {mediaSkips()}
+            if previous != now?.key {diary.heard()}
             if let from=(d["context"] as? Object)?["uri"] as? String {set(\.source,from.hasSuffix(":collection") ? "liked":from.split(separator:":").suffix(2).joined(separator:":"))}
             set(\.playing,d["is_playing"] as? Bool ?? false)
             set(\.shuffle,d["shuffle_state"] as? Bool ?? false)
@@ -637,7 +644,7 @@ final class Player:ObservableObject {
             else if self.passing {self.message=self.pageError}
             if op=="add" && self.showQueue {self.reloadQueue()}
         }
-        if files.takes(op,value,finish) {return}
+        if diary.takes(op,value,finish) || files.takes(op,value,finish) {return}
         if op=="list" {set(\.source,value.contains(":") ? value:"playlist:"+value)}
         if thisMac && (!mock || engine != .missing) && playHere(op,value,finish) {return}
         helper(op,value,finish)

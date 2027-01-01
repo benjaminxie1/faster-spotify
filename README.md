@@ -4,13 +4,14 @@
 
 <h1 align="center">Faster Spotify</h1>
 
-<p align="center"><strong>Your Spotify, in a 4 MB Mac app.</strong><br>Linux and Windows versions are being built.</p>
+<p align="center"><strong>Your Spotify, in a 6.5 MB Mac app.</strong><br>Linux and Windows versions are being built.</p>
 
 <p align="center">
-  <a href="#install"><strong>Install</strong></a> ·
-  <a href="#start-listening">Getting started</a> ·
-  <a href="mac/README.md">User guide</a> ·
-  <a href="#contributing">Contribute</a>
+  <a href="https://github.com/benjaminxie1/faster-spotify/releases/latest/download/Faster-Spotify.zip"><strong>Download for Mac</strong></a> ·
+  <a href="#install">Install</a> ·
+  <a href="https://benjaminxie1.github.io/faster-spotify/getting-started/">Getting started</a> ·
+  <a href="https://benjaminxie1.github.io/faster-spotify/using-faster-spotify/">Everyday use</a> ·
+  <a href="CONTRIBUTING.md">Contribute</a>
 </p>
 
 <p align="center">
@@ -32,20 +33,32 @@ Faster Spotify is a Spotify client written in Swift with Apple's own SwiftUI and
 | **Play on this Mac** | Music plays in the app itself. No browser tab and no Spotify desktop app. |
 | **Your library** | Home, albums, artists, playlists, Liked Songs and podcasts. |
 | **Search** | Start typing as soon as the window appears, or paste a Spotify link. |
-| **Likes and playlists** | Like songs, and make, rename and reorder your playlists. ⌘Z brings back a song you removed. |
+| **Likes and playlists** | Like songs, and make, edit and reorder your playlists. ⌘Z brings back a song you removed. |
+| **Several songs at once** | Select, copy, paste and drag songs between playlists. |
+| **Your order** | Sort the library, drag it into your own order, and pin what you use most. |
 | **Sort and find** | Sort a playlist by title, artist, album, date or length. ⌘F searches the whole list. |
 | **Your own music files** | Play folders from your Mac in the same window. |
 | **Other devices** | Control playback on a phone, speaker or another computer. |
-| **Mini player and island** | A small floating player (⇧⌘M), and one around the notch (⇧⌘I). |
+| **Mini player and island** | A small floating player (⇧⌘M), which can wear classic Winamp skins, and one around the notch (⇧⌘I). |
+| **Menu bar** | Play, skip and find the window from the menu bar. Hide the Dock icon or start at login if you like. |
+| **Command line** | `faster-spotify next`, and the rest of the controls, from scripts and shortcuts. |
 | **Lyrics, equalizer, visualizer** | Off until you turn them on. [More below](#lyrics-equalizer-and-visualizer). |
 | **Keyboard** | ⌥Space brings the window forward, ⌘K searches, ⇧⌘P finds any command, ⌘/ lists every shortcut. |
-| **Your look** | Dark or light, five accent colors, and 22 languages. |
+| **Your look** | Dark, light or your own themes, an accent that can follow the cover, text sizes, and 22 languages. |
 
 ![A playlist in light mode, showing sample songs](assets/playlist-light.png)
 
 ## Install
 
-There is no download yet. With Xcode installed, build it:
+One line in Terminal downloads the newest version, checks it and puts it in Applications:
+
+```sh
+curl -fsSL https://benjaminxie1.github.io/faster-spotify/install.sh | sh
+```
+
+You can also [download the app](https://github.com/benjaminxie1/faster-spotify/releases/latest/download/Faster-Spotify.zip) (3 MB) and move it to Applications. macOS then asks you to allow it once, because the app is not registered with Apple: see [Download](https://benjaminxie1.github.io/faster-spotify/download/).
+
+Or build it yourself, with Xcode installed:
 
 ```sh
 git clone https://github.com/benjaminxie1/faster-spotify.git
@@ -66,9 +79,9 @@ Then move `Faster Spotify.app` from the `mac` folder to Applications. It is made
 
 Each is off until you turn it on. Spotify's rules may not allow them, so decide for yourself. All three can be left out when you build the app.
 
-- **Lyrics** (⌘L) follow the song, and a click on a line jumps there. They come from [lrclib.net](https://lrclib.net), which gets each song's title, artist, album and length.
+- **Lyrics** (⌘L, or F for the whole window) follow the song, and a click on a line jumps there. They come from [lrclib.net](https://lrclib.net), which gets each song's title, artist, album and length.
 - **Equalizer** (⌥⌘E) has ten bands and works on music played on this Mac.
-- **Visualizer** (⇧⌘E) has ten styles that move with the music and a calm one that never flashes. You can add your own. With [one extra build step](mac/README.md#milkdrop) it also plays 9,795 MilkDrop presets, which the app downloads if you agree. **Some styles can flash.**
+- **Visualizer** (⇧⌘E) has ten styles that move with the music and a calm one that never flashes. You can add your own. It also plays 9,795 MilkDrop presets, which the app downloads if you agree. (An app you build yourself needs [one extra step](mac/README.md#milkdrop) for them.) **Some styles can flash.**
 
 macOS asks for permission to capture sound for the last two. Nothing is recorded, saved or sent.
 
@@ -76,14 +89,13 @@ macOS asks for permission to capture sound for the last two. Nothing is recorded
 
 ## How fast, how small
 
-Measured in December 2026 on one Apple silicon Mac.
+Version 0.9, measured in December 2026 on one Apple silicon Mac.
 
 | | |
 |---|---|
-| Opens in | 0.14 s (version 0.7, to the sign-in screen) |
-| Memory while playing, player included | 101 MB (version 0.6) |
-| Memory while paused, player included | 88 MB (version 0.8) |
-| App size | 4.4 MB, plus Spotify's player |
+| Opens in | 0.14 s, to the sign-in screen |
+| Memory while playing, player included | 78 MB, ten minutes after opening |
+| App size | 6.5 MB, plus Spotify's player |
 
 ## What it cannot do
 
@@ -94,13 +106,20 @@ Measured in December 2026 on one Apple silicon Mac.
 
 ## Help and privacy
 
-- The [user guide](mac/README.md) has every shortcut and control.
+| Guide | |
+|---|---|
+| [Getting started](https://benjaminxie1.github.io/faster-spotify/getting-started/) | Client ID, sign-in and the player |
+| [Everyday use](https://benjaminxie1.github.io/faster-spotify/using-faster-spotify/) | Shortcuts, playlists, skins, themes and commands |
+| [Troubleshooting](https://benjaminxie1.github.io/faster-spotify/troubleshooting/) | When something does not work |
+| [Privacy](https://benjaminxie1.github.io/faster-spotify/privacy/) | What stays on your Mac and what is sent |
+| [What Spotify allows](https://benjaminxie1.github.io/faster-spotify/what-spotify-allows/) | Why some features are missing |
+
 - Your sign-in and player key stay on your Mac. The app sends no analytics.
-- Found a bug or have an idea? [Open an issue](https://github.com/benjaminxie1/faster-spotify/issues).
+- Found a bug or have an idea? [Open an issue](https://github.com/benjaminxie1/faster-spotify/issues/new/choose).
 
 ## Contributing
 
-Bug reports, translations and pull requests are welcome. No native speaker has checked the translations yet. You can run every check without a Spotify account. They are silent and never open a window:
+Bug reports, translations and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). No native speaker has checked the translations yet. You can run every check without a Spotify account. They are silent and never open a window:
 
 ```sh
 bash QUALITY_GATES.sh

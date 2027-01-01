@@ -240,6 +240,11 @@ func runEngineTest()->Never {
     let kids=Process();kids.executableURL=URL(fileURLWithPath:"/usr/bin/pkill");kids.arguments=["-KILL","-f",e.data.path];try! kids.run();kids.waitUntilExit()
     wait("reports a crash"){if case .failed=p.engine {return true};return false}
     p.startEngine();wait("recovers"){p.engine == .ready}
+    // Clearing what the player keeps: it must be closed first, and come back
+    let kept=e.cache.appendingPathComponent("songs/one");try! FileManager.default.createDirectory(at:kept.deletingLastPathComponent(),withIntermediateDirectories:true);try! Data(count:50_000).write(to:kept)
+    let was=e.pid;var cleared=false,ranThen=true;p.clearMusic{cleared=true;ranThen=was.map{kill($0,0)==0} ?? true}
+    wait("the cache is cleared"){cleared};check("with the player stopped, and only the cache",!ranThen && Bin.size(e.cache)==0 && FileManager.default.fileExists(atPath:e.cache.path) && e.hasKey)
+    wait("and the player is back"){p.engine == .ready && e.pid != nil && e.pid != was}
     p.stop();RunLoop.main.run(until:Date()+0.5)
     precondition(!FileManager.default.fileExists(atPath:e.data.appendingPathComponent("ws.port").path));print("ok   quits with the app")
     try? FileManager.default.removeItem(at:temp);UserDefaults().removePersistentDomain(forName:suite)

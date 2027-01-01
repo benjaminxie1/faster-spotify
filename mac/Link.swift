@@ -6,7 +6,7 @@ import AppKit
 struct SongLink:Equatable {
     let kind:String,id:String
     var address:String {"https://open.spotify.com/\(kind)/\(id)"}
-    init?(_ text:String){
+    init?(_ text:String,kinds:[String]=["track","album","artist","playlist"]){
         let text=text.trimmingCharacters(in:.whitespacesAndNewlines),low=text.lowercased()
         var part:[Substring]
         if low.hasPrefix("spotify:") && !low.hasPrefix("spotify://") {part=text.dropFirst(8).split(separator:":")}
@@ -19,7 +19,7 @@ struct SongLink:Equatable {
         }
         if part.count>=4 && part[0]=="user" && part[2]=="playlist" {part.removeFirst(2)}   // old playlist links name the owner
         if part.first?.hasPrefix("intl-")==true {part.removeFirst()}
-        guard part.count>=2,["track","album","artist","playlist"].contains(part[0].lowercased()) else{return nil}
+        guard part.count>=2,kinds.contains(part[0].lowercased()) else{return nil}
         // An ID always has 22 letters and digits, so half a typed address opens nothing.
         let id=part[1].prefix{$0 != "?" && $0 != "#"}
         guard id.count==22,id.allSatisfy({$0.isASCII && ($0.isLetter || $0.isNumber)}) else{return nil}

@@ -392,7 +392,10 @@ final class Sound:ObservableObject {
     @Published private(set) var here=true    // playing on this Mac
     var visible=false {didSet{if visible != oldValue {update()}}}
     var big=false {didSet{if big != oldValue {update()}}}   // the visualizer that fills the window listens too, and draws for itself
+    var skin=false {didSet{if skin != oldValue {update()}}}   // the mini player's skin: the same, and only when the listener had already turned this on
     var still=false {didSet{if still != oldValue {update()}}}   // Reduce Motion
+    var strip=false {didSet{if strip != oldValue {update()}}}   // the player bar's small one, see Strip.swift. Never the first to ask macOS
+    private(set) lazy var allowed=defaults.bool(forKey:"soundAllowed")   // sound has arrived before, so macOS has nothing to ask
     let levels=Levels(),tone=Tone.make(),port:SoundPort
     var pid:()->pid_t?
     var rest=1.0,linger=10.0,waits=[2.0,5.0],steady=60.0   // seconds: after waking; kept open after a pause; before tries 2 and 3; a route that lasted has all its tries again
@@ -437,7 +440,7 @@ final class Sound:ObservableObject {
     var ticking:Bool {pulse != nil}
     var shaping:Bool {on && gains.contains{$0 != 0}}
     private var small:Bool {style != .off && visible && !still}
-    private var looking:Bool {small || big}
+    private var looking:Bool {small || big || skin || strip && allowed}
     private var wanted:Bool {port.supported && fault==nil && !asleep && here && p.engine == .ready && (shaping || looking) && (playing || (open != nil && lingering>0))}
     /// Soloist's own curve: 50 is an eighth. (Measured by Spotifast on Linux, not yet on a Mac.) Only for the visualizer's picture.
     static func loudness(_ volume:Int)->Double {pow(Double(max(0,min(100,volume)))/100,3)}
@@ -535,6 +538,7 @@ final class Sound:ObservableObject {
         if open?.muted==true {
             if quiet>5 {proven=false;trusted=nil;update();silent(true)}   // back to normal sound, and wait for some to arrive
         }else if loud>0 {
+            if !allowed {allowed=true;save(true,"soundAllowed")}
             proven=true;trusted=open?.pid;say(.on);if quiet<1 {silent(false)};update()
         }else{
             if quiet>4 {silent(true)}
@@ -592,6 +596,7 @@ final class SoundWindow:NSPanel {
     @objc private func seen(){s.visible=isVisible && (hidden || occlusionState.contains(.visible))}   // fully covered counts as not visible
 }
 struct SoundView:View {
+    @ObservedObject var look=Look.shared   // see Tinted
     @ObservedObject var s:Sound
     let levels:Levels
     @Environment(\.accessibilityReduceMotion) var still

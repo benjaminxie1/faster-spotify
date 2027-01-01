@@ -274,6 +274,15 @@ final class Order:NSObject,ObservableObject,NSMenuItemValidation {
         if yes && !has {var s=s;s.place=nil;s.by="";s.added=Int(Date().timeIntervalSince1970);set([s]+songs)}
         else if !yes && has && !(on && key=="liked") {set(songs.filter{$0.key != s.key})}   // on screen it stays a moment, in case it was a slip
     }
+    func likeAll(_ some:[Song],_ yes:Bool){
+        guard whole=="liked" else{return}
+        guard complete else{doubt("liked");return}
+        let keys=Set(some.map{$0.key}),has=Set(songs.map{$0.key}),now=Int(Date().timeIntervalSince1970)
+        if yes {
+            let new=some.reversed().filter{!has.contains($0.key)}.map{s in var s=s;s.place=nil;s.by="";s.added=now;return s}   // the last one liked comes first
+            if !new.isEmpty {set(new+songs)}
+        }else if !(on && key=="liked") {set(songs.filter{!keys.contains($0.key)})}
+    }
     func settle(){
         guard key=="liked",on,complete,let e=p.edit else{return}
         let left=songs.filter{e.known[$0.key] != false};if left.count<songs.count {set(left)}

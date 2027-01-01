@@ -1,7 +1,6 @@
 #!/bin/bash
 # Quality gates for the Mac app. Offline: no account, no real Soloist, no visible windows.
-# bash QUALITY_GATES.sh            run every gate; exit 1 if any fails
-# bash QUALITY_GATES.sh --baseline also save the speed and size numbers later runs are compared with
+# PREVIOUS=".../Contents/MacOS/Faster Spotify" bash QUALITY_GATES.sh   run every gate; exit 1 if any fails
 cd "$(dirname "$0")/mac" || exit 2
 out=../.gates; mkdir -p "$out"; bad=0
 app="Faster Spotify.app/Contents/MacOS/Faster Spotify"
@@ -15,20 +14,20 @@ plutil -replace CFBundleIdentifier -string local.benjaminx.Needle.lab "Faster Sp
 codesign -fs - "Faster Spotify.app" 2>/dev/null
 bin="$PWD/$app"
 
-(cd "$out" && limit 280 "$bin" --test) >"$out/ui.log" 2>&1 & ui=$!
-limit 120 "$bin" --engine-test >"$out/engine.log" 2>&1 & en=$!
-limit 120 "$bin" --web-test >"$out/web.log" 2>&1 & we=$!
-limit 120 "$bin" --lyrics-test >"$out/lyrics.log" 2>&1 & ly=$!
-limit 120 "$bin" --sound-test >"$out/sound.log" 2>&1 & so=$!
-limit 120 "$bin" --milk-test >"$out/milk.log" 2>&1 & mi=$!
+# Two at a time: these check timing, and seven at once on a Mac in Low Power Mode fail for want of a processor.
+mkdir -p "$out/done"; t(){ (cd "$3" && limit $2 "$bin" --$1-test) >"$out/$1.log" 2>&1; echo $? >"$out/done/$1"; }
+(cd "$out" && limit 400 "$bin" --test) >"$out/ui.log" 2>&1 & ui=$!
+(for x in engine web lyrics sound milk; do t $x 120 "$PWD"; done; t skin 120 "$out") & rest=$!
 if wait $ui && grep -q '^PASS' "$out/ui.log"; then ok ui-flow "browse, play, queue, devices, mini player"; else no ui-flow "see .gates/ui.log"; tail -5 "$out/ui.log"; fi
-if wait $en && grep -q '^PASS' "$out/engine.log"; then ok correctness "$(grep -c '^ok' "$out/engine.log") engine checks"; else no correctness "see .gates/engine.log"; tail -5 "$out/engine.log"; fi
+wait $rest
+if [ "$(cat "$out/done/engine")" = 0 ] && grep -q '^PASS' "$out/engine.log"; then ok correctness "$(grep -c '^ok' "$out/engine.log") engine checks"; else no correctness "see .gates/engine.log"; tail -5 "$out/engine.log"; fi
 
-if wait $we && grep -q '^PASS' "$out/web.log"; then ok web "$(grep -c '^ok' "$out/web.log") sign-in and request checks"; else no web "see .gates/web.log"; grep FAIL "$out/web.log"; fi
+if [ "$(cat "$out/done/web")" = 0 ] && grep -q '^PASS' "$out/web.log"; then ok web "$(grep -c '^ok' "$out/web.log") sign-in and request checks"; else no web "see .gates/web.log"; grep FAIL "$out/web.log"; fi
 
-if wait $ly && grep -q '^PASS' "$out/lyrics.log"; then ok lyrics "timing, requests, panel"; else no lyrics "see .gates/lyrics.log"; fi
-if wait $so && grep -q '^PASS' "$out/sound.log"; then ok sound "never louder, limiter, routes"; else no sound "see .gates/sound.log"; fi
-if wait $mi && grep -q '^PASS' "$out/milk.log"; then ok milk "downloads, presets, helper, sandbox"; else no milk "see .gates/milk.log"; fi
+if [ "$(cat "$out/done/lyrics")" = 0 ] && grep -q '^PASS' "$out/lyrics.log"; then ok lyrics "timing, requests, panel"; else no lyrics "see .gates/lyrics.log"; fi
+if [ "$(cat "$out/done/sound")" = 0 ] && grep -q '^PASS' "$out/sound.log"; then ok sound "never louder, limiter, routes"; else no sound "see .gates/sound.log"; fi
+if [ "$(cat "$out/done/milk")" = 0 ] && grep -q '^PASS' "$out/milk.log"; then ok milk "downloads, presets, helper, sandbox"; else no milk "see .gates/milk.log"; fi
+if [ "$(cat "$out/done/skin")" = 0 ] && grep -q '^PASS' "$out/skin.log"; then ok skins "broken files, mini player, chooser"; else no skins "see .gates/skin.log"; fi
 # Hard on the graphics chip, so only when asked for: VISUAL=memory bash QUALITY_GATES.sh
 if [ "$VISUAL" = memory ]; then (cd "$out" && VISUAL_COST=memory limit 400 "$bin" --test) >"$out/visual.log" 2>&1 & vi=$!
 if wait $vi && grep -q '^PASS' "$out/visual.log"; then ok visual-memory "$(sed -n 's/^PASS visualizer memory: //p' "$out/visual.log")"; else no visual-memory "see .gates/visual.log"; tail -3 "$out/visual.log"; fi
@@ -52,13 +51,14 @@ awk "BEGIN{exit !(${wait:-0}>=0.2 && ${poll:-0}>=10)}" && ok rate-limit "search 
 a11y=$(grep -oE '^UNNAMED [0-9]+' "$out/ui.log" | grep -oE '[0-9]+')
 [ "$a11y" = 0 ] && ok a11y "every control named, $(sed -n 's/^READ //p' "$out/ui.log") read" || no a11y "${a11y:-unknown number of} unnamed controls, see .gates/ui.log"
 
-# Speed: median of 7 mock launches. The machine is shared, so allow 20% and 15 ms before calling it slower.
-limit 120 python3 benchmark.py 7 >"$out/bench.log" 2>&1; read -r start _ reopen < <(grep '^Median' "$out/bench.log" | grep -oE '[0-9.]+ ms' | tr -d ' ms' | xargs)   # search, sign-in screen, reopen
-size=$(stat -f %z "$app")
-if [ -z "$start" ]; then no latency "benchmark did not finish"; else
-[ "$1" = --baseline ] && { echo "$start $reopen $size" >"$out/speed"; }
-read -r s0 r0 z0 < "$out/speed" 2>/dev/null || { s0=$start; r0=$reopen; z0=$size; }
-awk "BEGIN{exit !($start<=$s0*1.2+15 && $reopen<=$r0*1.2+15)}" && ok latency "launch ${start} ms (was $s0), reopen ${reopen} ms (was $r0)" || no latency "launch ${start} ms (was $s0), reopen ${reopen} ms (was $r0)"
+# Speed: this build and the last release open in turns, so both meet the same Mac. PREVIOUS is the older app's program; 20% and 15 ms are allowed.
+size=$(stat -f %z "$app"); z0=$(stat -f %z "$PREVIOUS" 2>/dev/null)
+if [ ! -x "$PREVIOUS" ]; then echo "INFO  latency        not compared: name the last release's program in PREVIOUS"; else
+if limit 170 python3 race.py "$PREVIOUS" "$bin" >"$out/bench.log" 2>&1; then ok latency "$(tail -1 "$out/bench.log")"; else no latency "$(tail -1 "$out/bench.log")"; fi
 fi
+# Memory: 1,200 song changes and 10,000 covers, as the app runs when opened normally. It may not keep climbing.
+# Allocations swing by 25,000 while it runs. When a short run is in doubt, one of 4,800 changes decides, after its warm-up: a leak is four times as large there, a swing is not.
+soak(){ SOAK_CYCLES=$1 MallocSpaceEfficient=1 limit $2 "$bin" --soak >"$out/soak.log" 2>&1; }
+if soak 1200 120 || { echo "INFO  memory         short run in doubt: $(sed -n 's/^allocations //p' "$out/soak.log" | head -1); now a long one"; soak 4800 400; }; then ok memory "$(sed -n 's/^soak PASS: //p' "$out/soak.log")"; else no memory "$(grep -E '^(soak|allocations)' "$out/soak.log" | tr '\n' ' ')"; fi
 echo "INFO  size           $size bytes (was ${z0:-?}); load $(sysctl -n vm.loadavg | cut -d' ' -f2); Swift lines $(cat Engine.swift Web.swift Player.swift Window.swift Mini.swift main.swift | wc -l | tr -d ' ')"
 exit $bad

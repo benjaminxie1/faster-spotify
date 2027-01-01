@@ -202,6 +202,17 @@ func testVisual(_ capture:(String)->Void){
     v.rest=60;v.wake()
     for _ in 0..<20 where !all.contains(where:{$0.name.hasPrefix("Close visualizer")}) {settle(0.15);all=[];let me=AXUIElementCreateApplication(getpid());AXUIElementSetMessagingTimeout(me,3);for x in get(me,"AXWindows") as? [AXUIElement] ?? [] where get(x,"AXTitle") as? String=="Faster Spotify" {walk(x)}}
     let press=all.filter{["AXButton","AXMenuButton","AXPopUpButton","AXTextField","AXSlider"].contains($0.role)};want(press.count>=8 && press.allSatisfy{!$0.name.isEmpty} && !press.contains{$0.role=="AXTextField"},"controls \(press)")
+    #if LYRICS
+    // Behind the words
+    v.pick(v.styles[2]);_=waitFor{v.shown==v.style.id};full.fill={_ in};full.spoken={false};full.rest=60;let box=full.kept;full.kept=d
+    func big(_ c:String,_ code:UInt16=0)->Bool {full.key(NSEvent.keyEvent(with:.keyDown,location:.zero,modifierFlags:[],timestamp:0,windowNumber:w.windowNumber,context:nil,characters:c,charactersIgnoringModifiers:c,isARepeat:false,keyCode:code)!)}
+    lyrics.keep(true);lyrics.shelf.keep(p.now!.key,["syncedLyrics":(0..<30).map{String(format:"[00:%02d.00]",$0*2)+["Paper boats on a silver stream","Count the lanterns, one by one","Hold the kite until it sings"][$0%3]}.joined(separator:"\n")]);settle(0.1);lyrics.turn(true);p.elapsed=21
+    full.toggle();want(full.open && full.behind && v.open && v.words,"F does not put the words over the visualizer");settle(0.5);want(lyrics.current != nil,"no words: \(lyrics.page)");s.check();go(0.8);shot("full-visual")
+    let before=v.style.name;want(big("n") && waitFor{v.shown==v.style.id} && v.style.name != before,"N does not go on");_=big("p");_=waitFor{v.shown==v.style.id};want(v.style.name==before,"P does not go back: \(v.style.name)")
+    want(big("v") && !full.behind && !v.open && full.open && !s.big,"V does not go back to the cover");settle(0.3);capture("full-from-visual");_=big("v");want(full.behind && v.open,"V does not bring the visualizer")
+    want(big("",53) && !full.open && v.open && !v.words,"Esc does not leave the visualizer as it was");v.close();full.toggle();want(full.behind && v.open,"the choice is not kept");_=big("f");want(!full.open && !v.open,"something stays open")
+    lyrics.turn(false);lyrics.keep(false);full.kept=box;delegate.toggleVisual();v.rest=60
+    #endif
     // Reduce Motion
     v.pick(v.styles[2]);_=waitFor{v.shown==v.style.id};reduced=true;v.motion();_=waitFor{v.shown==v.style.id};want(v.style.id==Style.calm && !s.big && v.note.contains("Reduce Motion"),"Reduce Motion shows \(v.style.name)");_=key(124);want(v.style.id==Style.calm,"and lets \(v.style.name) through");shot("visual-calm")
     v.close();delegate.toggleVisual();want(v.style.id==Style.calm && !v.asking,"opened with Reduce Motion: \(v.style.name)");reduced=false

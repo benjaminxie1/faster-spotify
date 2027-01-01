@@ -13,12 +13,13 @@ let benchingUI=CommandLine.arguments.contains("--bench-ui")
 let benchingFiles=CommandLine.arguments.contains("--bench-files")
 let soaking=CommandLine.arguments.contains("--soak")
 let lyricsTest=CommandLine.arguments.contains("--lyrics-test")
+let skinTest=CommandLine.arguments.contains("--skin-test")
 let benchingSort=CommandLine.arguments.contains("--bench-sort")
-let testing=CommandLine.arguments.contains("--test") || soaking || benchingUI || benchingFiles || benchingSort || lyricsTest || langTest
+let testing=CommandLine.arguments.contains("--test") || soaking || benchingUI || benchingFiles || benchingSort || lyricsTest || skinTest || langTest
 let loginBench=CommandLine.arguments.contains("--bench-login")   // the same without a saved sign-in
 let bench=CommandLine.arguments.contains("--bench") || loginBench
 // A test script with a flag this build does not know must not open the real app on someone's screen.
-if let odd=CommandLine.arguments.dropFirst().first(where:{$0.hasPrefix("--") && !["--engine-test","--web-test","--bench-ui","--bench-files","--bench-sort","--soak","--test","--bench","--bench-login","--visible","--hold","--real","--lyrics-test","--sound-test","--milk-test","--lang-test"].contains($0)}) {
+if let odd=CommandLine.arguments.dropFirst().first(where:{$0.hasPrefix("--") && !["--engine-test","--web-test","--bench-ui","--bench-files","--bench-sort","--soak","--test","--bench","--bench-login","--visible","--hold","--real","--lyrics-test","--skin-test","--sound-test","--milk-test","--lang-test","--start-hidden"].contains($0)}) {
     write(2,"Unknown option \(odd)\n",odd.utf8.count+16);exit(2)
 }
 /// Test and benchmark runs never show a window, a Dock icon or a prompt, and never take focus. --visible turns that off.
@@ -49,7 +50,6 @@ final class Delegate:NSObject,NSApplicationDelegate,NSWindowDelegate,NSMenuItemV
     var w:NSWindow!
     var mini:Mini?
     var island:Island?   // only while it is turned on
-    var status:NSStatusItem!
     var early:NSTextField?
     var queued:String?
     var host:NSHostingView<Panel>?
@@ -116,14 +116,14 @@ final class Delegate:NSObject,NSApplicationDelegate,NSWindowDelegate,NSMenuItemV
     @objc func louder(){player.nudgeVolume(10)}
     @objc func quieter(){player.nudgeVolume(-10)}
     private var aim:Song?   // what the menu was opened on: the selection can pass to another song meanwhile
-    @objc func addSelected(){let s=aim ?? (player.canQueue(player.selected) ? player.picked:nil);aim=nil;if !repeating,player.ready,let s,s.queues {player.send("add",s.entry)}}
+    @objc func addSelected(){if player.picks.many {if !repeating {player.picks.queue()};return};let s=aim ?? (player.canQueue(player.selected) ? player.picked:nil);aim=nil;if !repeating,player.ready,let s,s.queues {player.send("add",s.entry)}}
     @objc func goBack(){player.history(-1)}
     @objc func goForward(){player.history(1)}
     @objc func goArtist(){if let page=player.picked?.known.first {player.open(page)}}
     @objc func goAlbum(){if let page=player.picked?.record {player.open(page)}}
     @objc func openPage(_ item:NSMenuItem){if let page=item.representedObject as? String {player.navigate(page)}}
     func validateMenuItem(_ item:NSMenuItem)->Bool {
-        if let ok=checkView(item) ?? checkKey(item) {return ok}
+        if let ok=checkView(item) ?? checkLists(item) ?? checkKey(item) {return ok}
         switch item.action {
         case #selector(addSelected):let ok=listShown && player.canQueue(player.selected);aim=ok ? player.picked:nil;return ok
         case #selector(goBack):return listShown && !player.back.isEmpty
@@ -133,7 +133,7 @@ final class Delegate:NSObject,NSApplicationDelegate,NSWindowDelegate,NSMenuItemV
         case #selector(goArtist):return listShown && player.picked?.known.isEmpty==false
         case #selector(goAlbum):return listShown && player.picked?.record != nil
         #if LYRICS
-        case #selector(toggleLyrics):return listShown
+        case #selector(toggleLyrics),#selector(toggleFull):return listShown
         #endif
         #if SOUND
         case #selector(toggleVisual):return listShown
@@ -158,7 +158,7 @@ final class Delegate:NSObject,NSApplicationDelegate,NSWindowDelegate,NSMenuItemV
         wait(40)
         return .terminateLater
     }
-    func applicationWillTerminate(_ notification:Notification){player.stop()}
+    func applicationWillTerminate(_ notification:Notification){remote.stop();player.stop()}
     func windowShouldClose(_ sender:NSWindow)->Bool {sender.orderOut(nil);return false}
     func applicationDidFinishLaunching(_ notification:Notification){
         signal(SIGPIPE,SIG_IGN)
@@ -178,6 +178,8 @@ final class Delegate:NSObject,NSApplicationDelegate,NSWindowDelegate,NSMenuItemV
         main.addItem(withTitle:"Show Faster Spotify",action:#selector(show),keyEquivalent:"0")
         main.addItem(withTitle:Player.again,action:#selector(signAgain),keyEquivalent:"").isHidden=true
         main.addItem(withTitle:"Sign Out",action:#selector(logout),keyEquivalent:"")
+        main.addItem(.separator())
+        main.addItem(withTitle:"Settings…",action:#selector(openSettings),keyEquivalent:",")
         main.addItem(.separator())
         main.addItem(withTitle:"Hide Faster Spotify",action:#selector(NSApplication.hide(_:)),keyEquivalent:"h")
         main.addItem(withTitle:"Quit Faster Spotify",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
@@ -219,24 +221,27 @@ final class Delegate:NSObject,NSApplicationDelegate,NSWindowDelegate,NSMenuItemV
         windows.addItem(withTitle:"Show or Hide Island Player",action:#selector(toggleIsland),keyEquivalent:"I")
         #if LYRICS
         windows.addItem(withTitle:"Show or Hide Lyrics",action:#selector(toggleLyrics),keyEquivalent:"l")
+        windows.addItem(withTitle:"Full-Screen Lyrics",action:#selector(toggleFull),keyEquivalent:"L")
         #endif
         #if SOUND
         windows.addItem(withTitle:"Open or Close Visualizer",action:#selector(toggleVisual),keyEquivalent:"E")
         #endif
-        addKeys(bar);addLook(bar)
+        addKeys(bar);addLook(bar);addLists(bar)
+        #if SKINS
+        addSkins(bar)
+        #endif
         translate(bar)
         NSApp.mainMenu=bar
         if !player.mock {
-            status=NSStatusBar.system.statusItem(withLength:NSStatusItem.squareLength)
-            status.button?.image=NSImage(systemSymbolName:"record.circle",accessibilityDescription:tr("Show Faster Spotify"))
-            status.button?.action=#selector(show);status.button?.target=self
-            status.button?.toolTip="Faster Spotify   ⌥ Space"
             var eventType=EventTypeSpec(eventClass:OSType(kEventClassKeyboard),eventKind:UInt32(kEventHotKeyPressed))
             InstallEventHandler(GetApplicationEventTarget(),{_,_,_ in delegate.show();return noErr},1,&eventType,nil,nil)
             RegisterEventHotKey(summon.code,summon.flags,EventHotKeyID(signature:0x4E454544,id:1),GetApplicationEventTarget(),0,&shortcut)
         }
         NSEvent.addLocalMonitorForEvents(matching:.keyDown){ e in
             guard self.w.isKeyWindow else{return e}
+            #if LYRICS
+            if full.key(e) {return nil}
+            #endif
             #if SOUND
             if visual.key(e) {return nil}
             #endif
@@ -251,7 +256,8 @@ final class Delegate:NSObject,NSApplicationDelegate,NSWindowDelegate,NSMenuItemV
                 if e.keyCode==53 {player.keepID();return nil}
                 return e
             }
-            if player.order.key(e) {return nil}
+            if player.bigCover != nil,e.keyCode==53 {player.bigCover=nil;return nil}
+            if player.order.key(e) || player.picks.key(e) {return nil}
             if plainKey(e.keyCode) == .hide {self.w.orderOut(nil);return nil}
             guard player.ready else{return e}
             if self.letter(e) {return nil}
@@ -271,13 +277,16 @@ final class Delegate:NSObject,NSApplicationDelegate,NSWindowDelegate,NSMenuItemV
             return nil
         }
         if !bench || loginBench {mini=Mini(player)}
-        if early==nil {show()} else if !hidden {NSApp.activate(ignoringOtherApps:true)}
+        if startsHidden {} else if early==nil {show()} else if !hidden {NSApp.activate(ignoringOtherApps:true)}
         if soaking {soak();return}
         if benchingUI {benchUI();return}
         if benchingSort {benchSort(host!);return}
         if benchingFiles {Timer.scheduledTimer(withTimeInterval:0,repeats:false){_ in benchFiles()};return}
         #if LYRICS
         if lyricsTest {testLyrics(host!);return}
+        #endif
+        #if SKINS
+        if skinTest {testSkins();return}
         #endif
         if langTest {testLang(host!);return}
         if testing {test(host!);return}
@@ -305,6 +314,7 @@ final class Delegate:NSObject,NSApplicationDelegate,NSWindowDelegate,NSMenuItemV
             return
         }
         player.media()
+        desk.begin();remote.start();updates.begin()
         if player.island {showIsland(true)}   // no sooner: it needs the first song anyway
 #if SOUND
         Sound.resume()
@@ -323,6 +333,7 @@ if milkTest {runMilkTest()}
 #else
 if milkTest {print("FAIL built without MilkDrop");exit(1)}
 #endif
+UserDefaults.standard.register(defaults:["NSInitialToolTipDelay":350])   // what an icon does, in milliseconds under the pointer: macOS waits well over a second
 let delegate=Delegate()
 let app=NSApplication.shared
 Look.shared.apply()
@@ -332,7 +343,7 @@ if hidden {
     domain["ApplePersistenceIgnoreState"]=true
     UserDefaults.standard.setVolatileDomain(domain,forName:UserDefaults.argumentDomain)
 }
-app.setActivationPolicy(bench ? .prohibited:hidden ? .accessory:.regular)
+app.setActivationPolicy(bench ? .prohibited:hidden || !desk.dock ? .accessory:.regular)
 app.delegate=delegate
 delegate.firstWindow()
 app.run()

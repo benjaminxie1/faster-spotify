@@ -68,7 +68,7 @@ struct EpisodeRow:View,Equatable {
         .background(selected ? Ink.surface:Ink.hover.opacity(hovered ? 0.6:0),in:RoundedRectangle(cornerRadius:6)).animation(still ? nil:quick,value:hovered)
         .onHover{on in if on {hover=i} else if hover==i {hover=nil}}
         .onTapGesture(count:2){p.play(s,i)}
-        .simultaneousGesture(TapGesture().onEnded{unfocus();p.selected=i})
+        .simultaneousGesture(TapGesture().onEnded{unfocus();p.picks.click(i)})
         .contextMenu{Button("Play"){p.play(s,i)};Button("Add to queue"){p.send("add",s.entry)};if show {GoTo(p:p,s:s)}}
         .accessibilityElement(children:.ignore).accessibilityLabel([s.title,show ? s.artist:"",s.facts.replacingOccurrences(of:" •",with:",")].filter{!$0.isEmpty}.joined(separator:", "))
         .accessibilityHint(s.detail).accessibilityValue(current ? "Now playing":"").accessibilityAddTraits(selected ? [.isButton,.isSelected]:.isButton)
@@ -78,7 +78,9 @@ struct EpisodeRow:View,Equatable {
 }
 /// What a podcast says about itself: a few lines, or all of it.
 struct About:View {
-    let text:String
+    let text:AttributedString
+    init(text:String){self.text=AttributedString(text)}
+    init(_ text:AttributedString){self.text=text}
     @State private var all=false
     @State private var full:CGFloat=0
     @State private var seen:CGFloat=0

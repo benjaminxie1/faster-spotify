@@ -8,7 +8,8 @@ import Combine
 /// Plain keys in the main window. `keyAction` works from this table and the shortcuts window lists it.
 let plainKeys:[(codes:[UInt16],sign:String,title:String,does:KeyAction)]=[
     ([49],"Space","Play or Pause",.toggle),([126],"↑","Up the List",.up),([125],"↓","Down the List",.down),
-    ([36,76],"↩","Play or Open",.open),([53],"Esc","Hide Window",.hide)]
+    ([36,76],"↩","Play or Open",.open),([53],"Esc","Hide Window",.hide),
+    ([],"⇧↑  ⇧↓","Select More Songs",.none)]   // in Picks.swift, with ⌘A, ⌘C, ⌘X and ⌘V from the Edit menu
 func plainKey(_ code:UInt16)->KeyAction {plainKeys.first{$0.codes.contains(code)}?.does ?? .none}
 /// The one key that works from any app.
 let summon=(code:UInt32(kVK_Space),flags:UInt32(optionKey),sign:"⌥Space",title:"Show from Any App")
@@ -25,7 +26,7 @@ private let added:[(menu:String,title:String,action:Selector,key:String,flags:NS
 /// Single keys for menu items, as in Spotifast. They work only when no text field has focus.
 let letters:[(sign:String,action:Selector)]=[
     ("⇧←",#selector(Delegate.seekBack)),("⇧→",#selector(Delegate.seekOn)),("M",#selector(Delegate.mute)),("S",#selector(Delegate.shuffle)),("R",#selector(Delegate.changeRepeat)),
-    ("Q",#selector(Delegate.toggleQueue)),("L",NSSelectorFromString("toggleLyrics")),("/",#selector(Delegate.focus)),("?",#selector(Delegate.toggleKeys))]+visualKey
+    ("Q",#selector(Delegate.toggleQueue)),("L",NSSelectorFromString("toggleLyrics")),("F",NSSelectorFromString("toggleFull")),("/",#selector(Delegate.focus)),("?",#selector(Delegate.toggleKeys))]+visualKey
 #if SOUND
 private let visualKey:[(sign:String,action:Selector)]=[("V",#selector(Delegate.toggleVisual))]
 #else
@@ -34,7 +35,7 @@ private let visualKey:[(sign:String,action:Selector)]=[]
 /// What was in the search field at the last Return. Until it changes, nobody is typing, so the next key may skip or pause.
 var entered:String?
 /// These answer what is being typed or only change the window, so they also work halfway through a word.
-private let whileTyping:Set<String>=["show","focus","addSelected","toggleLyrics","toggleMini","toggleIsland","toggleSidebar","toggleKeys","togglePalette"]
+private let whileTyping:Set<String>=["show","focus","addSelected","toggleLyrics","toggleMini","toggleIsland","toggleSidebar","toggleKeys","togglePalette","openSettings"]
 extension Delegate {
     func addKeys(_ bar:NSMenu){
         bar.addItem(withTitle:"Help",action:nil,keyEquivalent:"").submenu=NSMenu(title:"Help")
@@ -151,10 +152,10 @@ struct KeysView:View {
         return sign.contains{words[$0] != nil} ? sign.map{(words[$0].map{tr($0)+" "}) ?? String($0)}.joined().trimmingCharacters(in:.whitespaces):sign
     }
     func column(_ some:[(group:String,lines:[KeyLine])])->some View {
-        VStack(alignment:.leading,spacing:18){
+        VStack(alignment:.leading,spacing:14){
             ForEach(some,id:\.group){g in
-                VStack(alignment:.leading,spacing:7){
-                    Text(g.group).font(.system(size:14,weight:.semibold)).foregroundStyle(Ink.text).accessibilityAddTraits(.isHeader)
+                VStack(alignment:.leading,spacing:4){
+                    Text(g.group).font(.same(size:14,weight:.semibold)).foregroundStyle(Ink.text).accessibilityAddTraits(.isHeader)
                     ForEach(g.lines,id:\.self){l in
                         HStack{Text(l.title).foregroundStyle(soft);Spacer(minLength:20);Text(l.sign).fontWeight(.medium).foregroundStyle(Ink.text)}
                             .accessibilityElement(children:.ignore).accessibilityLabel(l.title+", "+spoken(l.sign))
@@ -163,10 +164,17 @@ struct KeysView:View {
             }
         }.frame(width:inEnglish ? 270:340)   // longer words, or the window would be higher than a small screen
     }
+    /// Plain keys and playback on the left, and the last menus too as long as that makes the window lower.
+    var columns:([(group:String,lines:[KeyLine])],[(group:String,lines:[KeyLine])]) {
+        let first=["Plain Keys","Playback"].map{tr($0)}
+        var left=groups.filter{first.contains($0.group)},right=groups.filter{!first.contains($0.group)}
+        func high(_ c:[(group:String,lines:[KeyLine])])->Int {c.reduce(0){$0+2+$1.lines.count}}   // a title and its space are two lines
+        while let g=right.last,high(left+[g])<high(right) {right.removeLast();left.insert(g,at:left.firstIndex{!first.contains($0.group)} ?? left.count)}
+        return (left,right)
+    }
     var body:some View {
-        let left=groups.filter{["Plain Keys","Playback"].map{tr($0)}.contains($0.group)}
-        HStack(alignment:.top,spacing:40){column(left);column(groups.filter{g in !left.contains{$0.group==g.group}})}
-            .font(.system(size:13)).padding(24).background(panel)
+        let c=columns;HStack(alignment:.top,spacing:40){column(c.0);column(c.1)}
+            .font(.same(size:13)).padding(.horizontal,24).padding(.vertical,20).background(panel)   // one size, or it would be higher than a small screen
     }
 }
 

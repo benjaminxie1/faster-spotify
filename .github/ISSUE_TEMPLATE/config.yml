@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Troubleshooting
+    url: https://benjaminxie1.github.io/faster-spotify/troubleshooting/
+    about: Signing in, pairing the player and missing songs.
+  - name: Questions and ideas
+    url: https://github.com/benjaminxie1/faster-spotify/discussions
+    about: Ask how something works, or talk about an idea.

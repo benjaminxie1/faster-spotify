@@ -2,7 +2,7 @@ import SwiftUI
 import AppKit
 import Combine
 // Lyrics for the playing song, from lrclib.net. Off until the listener turns it on.
-// To leave it out of a build, delete this file, LyricsTest.swift and the `extras` line in ui.sh.
+// To leave it out of a build, delete this file, LyricsShelf.swift, FullLyrics.swift, LyricsTest.swift and the `extras` line in ui.sh.
 
 /// Timed lyrics in LRC form: "[01:02.50]text", several stamps allowed on one line.
 struct LRC {
@@ -51,6 +51,8 @@ final class Lyrics:ObservableObject {
         let t=Timer(timeInterval:s,repeats:false){_ in f()};t.tolerance=min(0.03,s/10);RunLoop.main.add(t,forMode:.common);return {t.invalidate()}
     }
     var gap=0.5                                    // seconds between requests, so skipping through songs stays polite
+    let shelf:LyricsShelf                          // those kept on this Mac
+    @Published private(set) var keeps:Bool
     private var saved=[(key:String,page:Page)]()   // the last 20 songs, newest last
     private var song:Song?,failed:String?          // the key of a song that is not tried again by itself
     private var task:URLSessionDataTask?,ask=0
@@ -63,16 +65,26 @@ final class Lyrics:ObservableObject {
         c.httpAdditionalHeaders=["User-Agent":"Faster Spotify/"+(Bundle.main.object(forInfoDictionaryKey:"CFBundleShortVersionString") as? String ?? "0"),"Accept-Language":"en"]
         return URLSession(configuration:c)
     }()
-    init(_ p:Player,defaults:UserDefaults?=nil){
-        self.p=p;self.defaults=defaults;on=defaults?.bool(forKey:"lyrics") ?? false
-        panel=p.$showLyrics.removeDuplicates().sink{[weak self] in self?.show($0)}
+    /// The words that fill the window need them too, see FullLyrics.swift.
+    var big=false {didSet{if big != oldValue {show(big || p.showLyrics)}}}
+    init(_ p:Player,defaults:UserDefaults?=nil,shelf:LyricsShelf=LyricsShelf(LyricsShelf.place)){
+        self.p=p;self.defaults=defaults;self.shelf=shelf;on=defaults?.bool(forKey:"lyrics") ?? false
+        keeps=defaults?.bool(forKey:"lyricsKeep") ?? false   // off for those who said yes before the question spoke of keeping them
+        panel=p.$showLyrics.removeDuplicates().sink{[weak self] in if let self {self.show($0 || self.big)}}
     }
+    static let keepNote="Lyrics you have seen are kept on this Mac, up to %@."
+    static func size(_ n:Int)->String {ByteCountFormatter.string(fromByteCount:Int64(n),countStyle:.file)}
+    func keep(_ on:Bool){keeps=on;defaults?.set(on,forKey:"lyricsKeep");if !on {shelf.clear()}}
+    /// What is in memory too, so clearing means clearing.
+    func forget(){saved=[]}
     func turn(_ on:Bool){
         self.on=on;defaults?.set(on,forKey:"lyrics")
+        if on && defaults != nil && defaults!.object(forKey:"lyricsKeep")==nil {keep(true)}   // the question says so
         if !on {halt();saved=[];failed=nil}
         sync()
     }
     private func show(_ on:Bool){
+        guard on != open else{return}
         open=on;watch=[]
         guard on else{halt();return}
         // Published values are sent before they are stored, so look one turn later.
@@ -99,6 +111,8 @@ final class Lyrics:ObservableObject {
         guard seen() else{halt();return}   // behind other windows: no timers, no requests
         if let i=saved.firstIndex(where:{$0.key==song.key}) {
             let hit=saved.remove(at:i);saved.append(hit);put(hit.page);follow()
+        }else if task==nil,cancelAsk==nil,keeps,let o=shelf.read(song.key) {
+            remember(song,Self.read(o));put(saved.last!.page);follow()
         }else if failed != song.key && task==nil && cancelAsk==nil {request(song)}
     }
     /// Finds the line for this moment and sleeps until the next one.
@@ -116,6 +130,20 @@ final class Lyrics:ObservableObject {
         following=true;p.clock.set(lines[i].at);p.send("seek",String(Int((lines[i].at*1000).rounded(.up))))
     }
     func retry(){failed=nil;sync()}
+    /// What to say when there are no words, and on the button under it.
+    var said:(text:String,button:String?) {
+        switch page {
+        case .off:(tr("Lyrics come from lrclib.net, which gets each song’s title, artist, album and length.")+" "+tr(Self.keepNote,Self.size(shelf.most)),"Turn on lyrics")
+        case .idle:("Play a song to see its lyrics.",nil)
+        case .podcast:("No lyrics for podcasts.",nil)
+        case .wait:("lrclib.net is busy. Lyrics will load in a moment.",nil)
+        case .instrumental:("This song is instrumental.",nil)
+        case .missing:("No lyrics found for this song.",nil)
+        case .failed(let why):(why,"Try again")
+        case .loading,.synced,.plain:("",nil)
+        }
+    }
+    func answer(){if page == .off {turn(true)} else {retry()}}
 
     // MARK: lrclib.net
     private func request(_ s:Song,search:Bool=false){
@@ -140,8 +168,8 @@ final class Lyrics:ObservableObject {
             self.task=nil;self.next=self.p.clock.time()+self.gap
             let http=reply as? HTTPURLResponse,json=data.flatMap{try? JSONSerialization.jsonObject(with:$0)}
             switch http?.statusCode {
-            case 200 where search:if let list=json as? [Object] {self.keep(s,Self.best(list,s).map(Self.read) ?? .missing);return}
-            case 200:if let one=json as? Object {self.keep(s,Self.read(one));return}
+            case 200 where search:if let list=json as? [Object] {let o=Self.best(list,s);self.keep(s,o.map(Self.read) ?? .missing,o);return}
+            case 200:if let one=json as? Object {self.keep(s,Self.read(one),one);return}
             case 404:
                 if search {self.keep(s,.missing)} else {self.request(s,search:true)}
                 return
@@ -156,8 +184,9 @@ final class Lyrics:ObservableObject {
         }}
         task?.resume()
     }
-    private func keep(_ s:Song,_ page:Page){
-        saved.append((s.key,page));if saved.count>20 {saved.removeFirst()}
+    private func remember(_ s:Song,_ page:Page){saved.append((s.key,page));if saved.count>20 {saved.removeFirst()}}
+    private func keep(_ s:Song,_ page:Page,_ found:Object?=nil){
+        remember(s,page);if keeps,page != .missing,let found {shelf.keep(s.key,found)}
         sync()
     }
     private static func read(_ o:Object)->Page {
@@ -192,7 +221,7 @@ let lyrics=Lyrics(player,defaults:player.mock ? nil:.standard)   // made on firs
 extension Delegate {@objc func toggleLyrics(){if !repeating {player.showLyrics.toggle()}}}
 
 /// Tells when the listener scrolls, by wheel, trackpad or scroll bar. Scrolling by the app itself does not count.
-private struct Scrolled:NSViewRepresentable {
+struct Scrolled:NSViewRepresentable {
     let act:()->Void
     final class Spot:NSView {
         var act:(()->Void)?
@@ -254,14 +283,7 @@ struct LyricsPane:View {
     }
     @ViewBuilder var content:some View {
         switch l.page {
-        case .off:note("Lyrics come from lrclib.net, which gets each song’s title, artist, album and length.","Turn on lyrics"){l.turn(true)}
-        case .idle:note("Play a song to see its lyrics.")
-        case .podcast:note("No lyrics for podcasts.")
         case .loading:Waiting().frame(maxWidth:.infinity,maxHeight:.infinity)
-        case .wait:note("lrclib.net is busy. Lyrics will load in a moment.")
-        case .instrumental:note("This song is instrumental.")
-        case .missing:note("No lyrics found for this song.")
-        case .failed(let why):note(why,"Try again"){l.retry()}
         case .synced(let lines):timed(lines)
         case .plain(let lines):
             ScrollView{
@@ -269,6 +291,7 @@ struct LyricsPane:View {
                     ForEach(lines.indices,id:\.self){i in Text(lines[i]).font(.system(size:15,weight:.medium)).fixedSize(horizontal:false,vertical:true).accessibilityHidden(lines[i].isEmpty)}
                 }.frame(maxWidth:.infinity,alignment:.leading).padding(.bottom,16)
             }.id(lines).scrollIndicators(.never)
+        default:let (text,button)=l.said;note(text,button){l.answer()}
         }
     }
     var body:some View {

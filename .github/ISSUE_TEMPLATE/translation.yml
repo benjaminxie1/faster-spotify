@@ -1,0 +1,17 @@
+name: A translation
+description: Wording that is wrong or sounds odd in your language.
+labels: [translation]
+body:
+  - type: input
+    id: language
+    attributes:
+      label: Language
+    validations: {required: true}
+  - type: textarea
+    id: texts
+    attributes:
+      label: The text now, and a better one
+      placeholder: |
+        Now: …
+        Better: …
+    validations: {required: true}

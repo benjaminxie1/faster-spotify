@@ -7,6 +7,7 @@ struct Place {let id:String,title:String;var symbol="music.note",empty="Nothing 
 let places=[
     Place(id:"home",title:"Home",symbol:"house",hint:"Songs you play and albums you save show up here."),
     Place(id:"recent",title:"Recently played",symbol:"clock",empty:"Nothing played yet",hint:"Songs you play show up here."),
+    Place(id:"history",title:"Recently played",symbol:"clock",empty:"Nothing here yet",hint:"Songs you play on this Mac show up here."),
     Place(id:"liked",title:"Liked Songs",symbol:"heart",empty:"No liked songs yet",hint:"Songs you like show up here."),
     Place(id:"albums",title:"Albums",symbol:"square.stack",empty:"No albums yet",hint:"Albums you save on Spotify show up here."),
     Place(id:"lists",title:"Playlists",symbol:"music.note.list",empty:"No playlists yet",hint:"Playlists you make or follow show up here."),
@@ -62,6 +63,7 @@ extension Page {
                 parts.append(Part(title:title,start:rows.count,count:more.count,look:look));rows+=more
             }
         }
+        if op=="history" {parts=Diary.days(rows)}
         self.init(rows:rows,more:d?["more"] as? Bool ?? false,at:Date(),parts:parts,about:(d?[op] as? Object).flatMap(Song.init))
     }
 }
@@ -101,6 +103,7 @@ extension Player {
 
     /// Arrow keys. Lists move by one, covers also sideways. False: the key means nothing here.
     func move(_ x:Int,_ y:Int)->Bool {
+        defer{picks.plain()}
         func within(_ i:Int,_ n:Int)->Int {max(0,min(n-1,i))}
         guard let n=parts.firstIndex(where:{$0.range.contains(selected)}) else{
             if y==0 {return false}
@@ -139,15 +142,16 @@ extension Player {
     func openHome(select:Int,force:Bool){
         let g=generation, ops=["recent","albums","lists"]
         var have=[String:Page](),waiting=Set<String>(),placed=0
-        for op in ops {have[op]=pages[op+":0"]}
+        let all=ops+["news"]   // new episodes come last, so they never push anything down
+        for op in all {have[op]=pages[op+":0"]}
         func draw(){
             var list=[Song](),new=[Part]()
-            for op in ops {
+            for op in all {
                 let page=have[op]?.rows ?? []
                 if op=="recent" && have[op]==nil && waiting.contains(op) {continue}   // tiles that fill up first would move later
                 let some=op=="recent" ? quickPicks(page,have["lists"]?.rows ?? []):Array(page.prefix(12))
                 if some.isEmpty {continue}
-                new.append(Part(title:["albums":"Your albums","lists":"Your playlists"][op] ?? place(op).title,start:list.count,count:some.count,look:op=="recent" ? .picks:.shelf,all:op));list+=some
+                new.append(Part(title:["albums":"Your albums","lists":"Your playlists","news":"New episodes"][op] ?? place(op).title,start:list.count,count:some.count,look:op=="recent" ? .picks:.shelf,all:op=="news" ? "shows":op));list+=some
             }
             let moved=selected != placed && rows.indices.contains(selected) ? rows[selected]:nil
             let part=parts.first{$0.range.contains(selected)}?.title   // an album can be a quick pick and saved too
@@ -163,12 +167,23 @@ extension Player {
         guard ready else{rows=[];parts=[];return}
         waiting=Set(ops.filter{op in force || have[op].map{Date().timeIntervalSince($0.at)>=(freshFor[op] ?? 60)} ?? true})
         draw();opened+=1
+        /// Asked for after the rest of Home, so it never makes that wait. A failure is not worth a message.
+        func news(){
+            guard waiting.isEmpty,have["news"].map({Date().timeIntervalSince($0.at)>=(freshFor["news"] ?? 60)}) ?? true else{return}
+            send("news","0"){r in
+                guard r["error"]==nil else{return}
+                let page=Page(r["data"],"news"),same=have["news"]?.rows==page.rows
+                have["news"]=page;self.keep(page,"news:0")
+                if g==self.generation && !same {draw()}
+            }
+        }
+        news()
         for op in ops where waiting.contains(op) {
             send(op,"0"){r in
                 let err=r["error"] as? String
                 if err==nil {let page=Page(r["data"],op);have[op]=page;self.keep(page,op+":0")}
                 guard g==self.generation else{return}
-                waiting.remove(op);draw()
+                waiting.remove(op);draw();if err==nil {news()}
                 if let err,self.pageError != err {self.pageError=err;self.message=err}   // once, though three can fail
             }
         }
@@ -263,8 +278,8 @@ struct Card:View,Equatable {
         .contextMenu{
             if plays {Button("Play"){p.play(s,i)}}
             if song {Button("Add to queue"){p.send("add",s.entry)}}
-            GoTo(p:p,s:s)
-        }
+            GoTo(p:p,s:s);CopyDetails(p:p,s:s)
+        }.carried(p,s)
         .accessibilityElement(children:.ignore).accessibilityLabel([s.title,s.artist].filter{!$0.isEmpty}.joined(separator:", "))
         .accessibilityValue(current ? "Now playing":"").accessibilityAddTraits(selected ? [.isButton,.isSelected]:.isButton)
         .accessibilityAction(.default,press)
@@ -301,7 +316,7 @@ struct Parts<Row:View>:View {
                     LazyVGrid(columns:Array(repeating:GridItem(.flexible(),spacing:10),count:tiles),spacing:10){cards(part,wide:true)}
                         .onGeometryChange(for:Int.self){max(2,min(4,Int($0.size.width/300)))}action:{tiles=$0;p.pickColumns=$0}
                         .padding(.horizontal,24).padding(.top,2).padding(.bottom,10)
-                case .rows:VStack(spacing:0){ForEach(part.range.clamped(to:p.rows.indices),id:\.self){i in row(i,p.rows[i]).id(i)}}.padding(.horizontal,Size.page)
+                case .rows:VStack(spacing:0){ForEach(part.range.clamped(to:p.rows.indices),id:\.self){i in row(i,p.rows[i]).carried(p,p.rows[i]).id(i)}}.padding(.horizontal,Size.page)
                 case .shelf:
                     ScrollView(.horizontal,showsIndicators:false){LazyHStack(spacing:Card.gap){cards(part)}.padding(.horizontal,24-Card.pad)}
                 case .grid:
