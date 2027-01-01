@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Getting started · Faster Spotify</title>
+<meta name="description" content="Install Faster Spotify, sign in with your own client ID and set up the player.">
+<meta property="og:title" content="Getting started"><meta property="og:description" content="Install Faster Spotify, sign in with your own client ID and set up the player.">
+<meta property="og:image" content="https://benjaminxie1.github.io/faster-spotify/assets/social.png"><meta name="twitter:card" content="summary_large_image"><meta name="color-scheme" content="light dark">
+<link rel="icon" href="/faster-spotify/assets/logo.svg"><link rel="stylesheet" href="/faster-spotify/assets/site.css"><link rel="canonical" href="https://benjaminxie1.github.io/faster-spotify/getting-started/">
+</head>
+<body>
+<header><div class="wrap">
+<a class="brand" href="/faster-spotify/"><img src="/faster-spotify/assets/logo.svg" alt="">Faster Spotify</a>
+<nav><a href="/faster-spotify/download/">Download</a><a href="/faster-spotify/getting-started/">Guide</a><a href="https://github.com/benjaminxie1/faster-spotify">GitHub</a></nav>
+</div></header>
+<main class="wrap"><div class="page"><aside aria-label="Guides"><a href="/faster-spotify/download/">Download</a><a href="/faster-spotify/getting-started/" aria-current="page">Getting started</a><a href="/faster-spotify/using-faster-spotify/">Everyday use</a><a href="/faster-spotify/troubleshooting/">Troubleshooting</a><a href="/faster-spotify/privacy/">Privacy</a><a href="/faster-spotify/what-spotify-allows/">What Spotify allows</a><a href="/faster-spotify/translating/">Translating</a></aside><article><h1>Getting started</h1>
+<p>You need Spotify Premium, a Mac with Apple silicon and macOS 15 or later. Setting up takes about five minutes, once.</p>
+<h2 id="install">Install</h2>
+<p>Follow the <a href="/faster-spotify/download/">download page</a>, then open Faster Spotify.</p>
+<h2 id="get-a-client-id">Get a client ID</h2>
+<p>Spotify lets only a few people share one client ID, so everyone makes their own. It is free.</p>
+<ol><li>Open the <a href="https://developer.spotify.com/dashboard">Spotify developer dashboard</a> and sign in with your Spotify account.</li><li>Create an app. Any name will do.</li><li>As redirect URI, enter <code>http://127.0.0.1:8989/login</code> exactly.</li><li>If the form asks which API you will use, choose <strong>Web API</strong>.</li><li>Copy the client ID. You do not need the client secret, so leave it there.</li></ol>
+<h2 id="sign-in">Sign in</h2>
+<p>Paste the client ID into Faster Spotify and choose to sign in. Spotify opens in your browser, asks whether the app may read your library, control playback, like songs and change your playlists, and sends you back. Your password stays between you and Spotify.</p>
+<p>Spotify ends this kind of sign-in after six months. The app then asks you to sign in again.</p>
+<h2 id="set-up-the-player">Set up the player</h2>
+<p>Sound comes from <a href="https://developer.spotify.com/documentation/soloist">Soloist</a>, Spotify's own player without a window.</p>
+<ol><li>Let the app download Soloist from Spotify. It is about 11 MB.</li><li>Make a free <a href="https://developer.spotify.com/dashboard/soloist">Soloist key</a> and paste it.</li><li>In the Spotify app on a phone or computer on the same network, open the devices list and pick <strong>Faster Spotify Player</strong>. You do this once.</li></ol>
+<p>If the player is not in that list, see <a href="/faster-spotify/troubleshooting/#the-player-is-not-in-the-devices-list">Troubleshooting</a>.</p>
+<h2 id="your-first-song">Your first song</h2>
+<p>Press ⌘K, type a song or an artist, and press Return. ⌘/ shows every shortcut. Hold the pointer over any icon to see what it does.</p>
+<p>The app follows your Mac's language. To choose another one for this app only, open System Settings → General → Language &amp; Region → Applications.</p></article></div></main>
+<footer><div class="wrap">Faster Spotify is not affiliated with, endorsed by or sponsored by Spotify. Spotify is a trademark of Spotify AB. <a href="https://github.com/benjaminxie1/faster-spotify/blob/main/LICENSE">MIT license</a>.</div></footer>
+</body>
+</html>

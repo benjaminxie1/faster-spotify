@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Translating · Faster Spotify</title>
+<meta name="description" content="Correct a translation of Faster Spotify or add a language.">
+<meta property="og:title" content="Translating"><meta property="og:description" content="Correct a translation of Faster Spotify or add a language.">
+<meta property="og:image" content="https://benjaminxie1.github.io/faster-spotify/assets/social.png"><meta name="twitter:card" content="summary_large_image"><meta name="color-scheme" content="light dark">
+<link rel="icon" href="/faster-spotify/assets/logo.svg"><link rel="stylesheet" href="/faster-spotify/assets/site.css"><link rel="canonical" href="https://benjaminxie1.github.io/faster-spotify/translating/">
+</head>
+<body>
+<header><div class="wrap">
+<a class="brand" href="/faster-spotify/"><img src="/faster-spotify/assets/logo.svg" alt="">Faster Spotify</a>
+<nav><a href="/faster-spotify/download/">Download</a><a href="/faster-spotify/getting-started/">Guide</a><a href="https://github.com/benjaminxie1/faster-spotify">GitHub</a></nav>
+</div></header>
+<main class="wrap"><div class="page"><aside aria-label="Guides"><a href="/faster-spotify/download/">Download</a><a href="/faster-spotify/getting-started/">Getting started</a><a href="/faster-spotify/using-faster-spotify/">Everyday use</a><a href="/faster-spotify/troubleshooting/">Troubleshooting</a><a href="/faster-spotify/privacy/">Privacy</a><a href="/faster-spotify/what-spotify-allows/">What Spotify allows</a><a href="/faster-spotify/translating/" aria-current="page">Translating</a></aside><article><h1>Translating</h1>
+<p>The app speaks 22 languages. No native speaker has checked them yet, so corrections are very welcome.</p>
+<h2 id="correct-a-text">Correct a text</h2>
+<ol><li>Find the file of your language in <a href="https://github.com/benjaminxie1/faster-spotify/tree/main/mac/lang">mac/lang</a>, such as <code>de.strings</code>.</li><li>Each line has the English text, then the translation. Change only the second part, and keep signs such as <code>%@</code> and <code>%lld</code>.</li><li>Open a pull request, or send the better wording in a <a href="https://github.com/benjaminxie1/faster-spotify/issues/new/choose">translation issue</a>.</li></ol>
+<h2 id="check-it">Check it</h2>
+<p>With Xcode installed, from the <code>mac</code> folder:</p>
+<pre><code>python3 lang.py
+bash ui.sh
+"Faster Spotify.app/Contents/MacOS/Faster Spotify" --lang-test -AppleLanguages "(de)"</code></pre>
+<p>The last command reads the whole app in that language without showing a window, and names texts that are missing or do not fit.</p>
+<h2 id="another-language">Another language</h2>
+<p>Copy <code>de.strings</code>, name it after the language's code and translate every line. Languages written from right to left are not supported yet.</p></article></div></main>
+<footer><div class="wrap">Faster Spotify is not affiliated with, endorsed by or sponsored by Spotify. Spotify is a trademark of Spotify AB. <a href="https://github.com/benjaminxie1/faster-spotify/blob/main/LICENSE">MIT license</a>.</div></footer>
+</body>
+</html>

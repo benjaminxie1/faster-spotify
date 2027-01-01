@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Download · Faster Spotify</title>
+<meta name="description" content="Install Faster Spotify on a Mac with one line, from a download, or from source.">
+<meta property="og:title" content="Download"><meta property="og:description" content="Install Faster Spotify on a Mac with one line, from a download, or from source.">
+<meta property="og:image" content="https://benjaminxie1.github.io/faster-spotify/assets/social.png"><meta name="twitter:card" content="summary_large_image"><meta name="color-scheme" content="light dark">
+<link rel="icon" href="/faster-spotify/assets/logo.svg"><link rel="stylesheet" href="/faster-spotify/assets/site.css"><link rel="canonical" href="https://benjaminxie1.github.io/faster-spotify/download/">
+</head>
+<body>
+<header><div class="wrap">
+<a class="brand" href="/faster-spotify/"><img src="/faster-spotify/assets/logo.svg" alt="">Faster Spotify</a>
+<nav><a href="/faster-spotify/download/">Download</a><a href="/faster-spotify/getting-started/">Guide</a><a href="https://github.com/benjaminxie1/faster-spotify">GitHub</a></nav>
+</div></header>
+<main class="wrap"><div class="page"><aside aria-label="Guides"><a href="/faster-spotify/download/" aria-current="page">Download</a><a href="/faster-spotify/getting-started/">Getting started</a><a href="/faster-spotify/using-faster-spotify/">Everyday use</a><a href="/faster-spotify/troubleshooting/">Troubleshooting</a><a href="/faster-spotify/privacy/">Privacy</a><a href="/faster-spotify/what-spotify-allows/">What Spotify allows</a><a href="/faster-spotify/translating/">Translating</a></aside><article><h1>Download</h1>
+<p>For Macs with Apple silicon and macOS 15 or later. It has been tested on macOS 27. You need Spotify Premium.</p>
+<h2 id="with-one-line">With one line</h2>
+<p>Paste this into Terminal. It downloads the newest version from GitHub, checks it against its published checksum and puts the app in your Applications folder.</p>
+<pre><code>curl -fsSL https://benjaminxie1.github.io/faster-spotify/install.sh | sh</code></pre>
+<p><a href="/faster-spotify/install.sh">Read the script</a> first if you like. To update, quit the app and run the line again. Your sign-in stays.</p>
+<h2 id="as-a-download">As a download</h2>
+<ol><li><a href="https://github.com/benjaminxie1/faster-spotify/releases/latest/download/Faster-Spotify.zip">Download Faster Spotify</a> (3 MB), open the <code>.zip</code> and move <strong>Faster Spotify</strong> to Applications.</li><li>Open it once. macOS says that it cannot check the app, because it is not registered with Apple, which costs $99 a year.</li><li>Open System Settings → Privacy &amp; Security, scroll down and choose <strong>Open Anyway</strong>.</li></ol>
+<p>To check a download yourself, compare <code>shasum -a 256</code> of the file with <code>SHA256SUMS</code> in the <a href="https://github.com/benjaminxie1/faster-spotify/releases/latest">same release</a>.</p>
+<h2 id="from-source">From source</h2>
+<p>With Xcode installed:</p>
+<pre><code>git clone https://github.com/benjaminxie1/faster-spotify.git
+cd faster-spotify/mac
+bash build.sh</code></pre>
+<p>Then move <code>Faster Spotify.app</code> from the <code>mac</code> folder to Applications. An app you build yourself opens without a warning.</p>
+<h2 id="linux-and-windows">Linux and Windows</h2>
+<p>Both are being built and have no window yet. The early code is in the <a href="https://github.com/benjaminxie1/faster-spotify/tree/main/linux">linux folder</a>.</p>
+<h2 id="remove-it">Remove it</h2>
+<p>Sign out in the app, then move it to the Trash. To remove the player and its key too, delete <code>~/Library/Application Support/Needle</code>.</p>
+<p>Next: <a href="/faster-spotify/getting-started/">Getting started</a></p></article></div></main>
+<footer><div class="wrap">Faster Spotify is not affiliated with, endorsed by or sponsored by Spotify. Spotify is a trademark of Spotify AB. <a href="https://github.com/benjaminxie1/faster-spotify/blob/main/LICENSE">MIT license</a>.</div></footer>
+</body>
+</html>
