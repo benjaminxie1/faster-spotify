@@ -26,6 +26,17 @@ Faster Spotify is a Spotify client written in Swift with Apple's own SwiftUI and
 
 **You need Spotify Premium.**
 
+## Benchmarks
+
+| | Faster Spotify | Spotify | Spotifast |
+|---|---|---|---|
+| **Memory after opening** | **75 MB** | 996 MB | 170 MB¹ |
+| **Memory while playing** | **78 MB** | 943 MB | — |
+| **Opens in**² | **0.23 s** | 0.53 s | 0.43 s |
+| **App size, player included** | **32 MB** | 439 MB | 81 MB |
+
+<sub>Faster Spotify 0.9, Spotify 1.3.14, Spotifast 0.19.0. December 2026. — not measured. ¹ Before signing in. ² Middle of five, taking turns, to the first window, on battery in Low Power Mode.</sub>
+
 ## What you can do
 
 | Feature | What it does |
@@ -42,7 +53,9 @@ Faster Spotify is a Spotify client written in Swift with Apple's own SwiftUI and
 | **Mini player and island** | A small floating player (⇧⌘M), which can wear classic Winamp skins, and one around the notch (⇧⌘I). |
 | **Menu bar** | Play, skip and find the window from the menu bar. Hide the Dock icon or start at login if you like. |
 | **Command line** | `faster-spotify next`, and the rest of the controls, from scripts and shortcuts. |
-| **Lyrics, equalizer, visualizer** | Off until you turn them on. [More below](#lyrics-equalizer-and-visualizer). |
+| **Lyrics** | They follow the song (⌘L), or fill the window (F). Click a line to jump there. From [lrclib.net](https://lrclib.net). |
+| **Equalizer** | Ten bands (⌥⌘E). |
+| **Visualizer** | Ten styles and 9,795 MilkDrop presets move with the music (⇧⌘E). Some can flash; the one called Calm never does. |
 | **Keyboard** | ⌥Space brings the window forward, ⌘K searches, ⇧⌘P finds any command, ⌘/ lists every shortcut. |
 | **Your look** | Dark, light or your own themes, an accent that can follow the cover, text sizes, and 22 languages. |
 
@@ -70,32 +83,13 @@ Then move `Faster Spotify.app` from the `mac` folder to Applications. It is made
 
 ## Start listening
 
-1. **Get a client ID.** In the [Spotify developer dashboard](https://developer.spotify.com/dashboard), create an app with the redirect URI `http://127.0.0.1:8989/login`. If the form asks which API you will use, choose **Web API**. It is free. Everyone uses their own, because Spotify limits how many people can share one.
-2. **Sign in.** Paste the client ID into Faster Spotify, sign in, approve it in your browser and come back.
-3. **Set up the player.** The app downloads Soloist from Spotify (about 11 MB) and asks for a free [Soloist key](https://developer.spotify.com/dashboard/soloist).
-4. **Pair it once.** In the Spotify app on a phone or computer on the same network, pick **Faster Spotify Player** from the devices list. If it does not appear, allow Faster Spotify under System Settings → Privacy & Security → Local Network.
+The app takes you through it and opens each page you need. It takes about five minutes, once.
 
-## Lyrics, equalizer and visualizer
+1. **Get your free client ID** on Spotify's site and paste it into the app.
+2. **Sign in** with Spotify.
+3. **Add the player:** download it with one click, paste its free key, and pick **Faster Spotify Player** in the Spotify app on your phone.
 
-Each is off until you turn it on. Spotify's rules may not allow them, so decide for yourself. All three can be left out when you build the app.
-
-- **Lyrics** (⌘L, or F for the whole window) follow the song, and a click on a line jumps there. They come from [lrclib.net](https://lrclib.net), which gets each song's title, artist, album and length.
-- **Equalizer** (⌥⌘E) has ten bands and works on music played on this Mac.
-- **Visualizer** (⇧⌘E) has ten styles that move with the music and a calm one that never flashes. You can add your own. It also plays 9,795 MilkDrop presets, which the app downloads if you agree. (An app you build yourself needs [one extra step](mac/README.md#milkdrop) for them.) **Some styles can flash.**
-
-macOS asks for permission to capture sound for the last two. Nothing is recorded, saved or sent.
-
-![The visualizer with the Hills style](assets/visualizer.jpg)
-
-## How fast, how small
-
-Version 0.9, measured in December 2026 on one Apple silicon Mac.
-
-| | |
-|---|---|
-| Opens in | 0.14 s, to the sign-in screen |
-| Memory while playing, player included | 78 MB, ten minutes after opening |
-| App size | 6.5 MB, plus Spotify's player |
+Stuck? [Getting started](https://benjaminxie1.github.io/faster-spotify/getting-started/) shows every step.
 
 ## What it cannot do
 

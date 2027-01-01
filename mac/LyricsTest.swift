@@ -209,5 +209,7 @@ private func runLyricsTest(_ view:NSView){
     g.openQueue();settle(0.5);check(!g.showLyrics && g.showQueue,"the queue takes its place");_=key("l");settle(0.5);check(g.showLyrics && !g.showQueue,"⌘L takes it back");_=key("l");check(!g.showLyrics,"and closes it")
     g.showLyrics=true;delegate.toggleFull();g.stop();check(!g.showLyrics && !full.open,"signing out closes it")
     check(NSApp.windows.allSatisfy{$0.alphaValue==0 || !$0.isVisible} && !NSApp.isActive,"nothing was shown")
+    let suite0="local.needle.fromthestart",fresh0=UserDefaults(suiteName:suite0)!;fresh0.register(defaults:fromTheStart);let l2=Lyrics(Player(),defaults:fresh0,shelf:shelf)
+    check(l2.on && l2.keeps,"lyrics are on from the start");l2.turn(false);check(!Lyrics(Player(),defaults:fresh0,shelf:shelf).on,"and stay off once turned off");fresh0.removePersistentDomain(forName:suite0)
     server.terminate();print(bad==0 ? "PASS":"FAIL \(bad)");exit(bad==0 ? 0:1)
 }

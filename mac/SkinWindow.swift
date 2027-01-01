@@ -219,11 +219,10 @@ final class SkinView:NSView,NSViewToolTipOwner {
     private var ear:Sound?,tuned:AnyCancellable?
     /// For the equalizer. Making it opens nothing.
     var gear:()->Sound={Sound.made}
-    /// For the picture: only if the listener has turned the equalizer or the visualizer on, and so has already allowed it.
+    /// For the picture: only once macOS has been asked, by the equalizer or the visualizer.
     var allowed:()->Sound?={
-        if let sound {return sound.on || sound.style != .off ? sound:nil}
-        let d=UserDefaults.standard
-        return !hidden && (d.bool(forKey:"soundOn") || Sound.Style(rawValue:d.string(forKey:"soundStyle") ?? "").map{$0 != .off}==true) ? Sound.made:nil
+        if let sound {return sound.allowed ? sound:nil}
+        return !hidden && UserDefaults.standard.bool(forKey:"soundAllowed") ? Sound.made:nil
     }
     #endif
 

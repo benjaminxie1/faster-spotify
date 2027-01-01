@@ -8,7 +8,8 @@ Faster Spotify has no server and sends no analytics. It talks to Spotify, and to
 
 - Your sign-in, client ID, Soloist and its key are in `~/Library/Application Support/Needle`, readable only by your account. Signing out removes the sign-in.
 - Cover pictures are kept only in memory. Spotify's player keeps up to 512 MB of music so that songs start sooner. Settings can clear it.
-- A longer listening history and lyrics you have seen are kept only if you turn that on. Both can be cleared.
+- Lyrics you have seen are kept, up to 5 MB. Settings can turn this off and clear them.
+- A longer listening history is kept only if you turn that on. It can be cleared.
 - Settings are kept where macOS keeps them for every app.
 
 ## What is sent, and to whom
@@ -16,7 +17,7 @@ Faster Spotify has no server and sends no analytics. It talks to Spotify, and to
 | To | When | What |
 |---|---|---|
 | Spotify | Always | Your searches, library requests and playback commands, with your sign-in |
-| lrclib.net | Only with lyrics on | Title, artist, album and length of the song |
+| lrclib.net | When you open lyrics, unless you turn them off in Settings | Title, artist, album and length of the song |
 | projectM's pages on GitHub | Only if you download MilkDrop presets | A download, nothing about you |
 | GitHub | Once a day, unless you turn update checks off | A request for the newest version number |
 

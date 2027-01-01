@@ -53,11 +53,11 @@ Choose **Local files** in the sidebar and add a folder. The app plays the files 
 
 ⌘L opens lyrics beside the list, and F fills the window with them. Click a line to jump there. In the large view, V puts the visualizer behind the words, Q shows the queue and Esc leaves.
 
-Lyrics are off until you turn them on, because lrclib.net then gets the title, artist, album and length of each song. Lyrics you have seen can be kept on this Mac.
+The words come from [lrclib.net](https://lrclib.net), which gets the title, artist, album and length of a song when you open its lyrics. Settings can turn this off.
 
 ## Equalizer and visualizer
 
-⌥⌘E opens the equalizer and V the visualizer. Both work on music played on this Mac. Settings has a smaller visualizer for the player bar.
+⌥⌘E opens the equalizer and V the visualizer. Both work on music played on this Mac. The first time, macOS asks to let the app hear the sound. Nothing is recorded. Settings has a smaller visualizer for the player bar.
 
 In the visualizer, the arrows change the style. For MilkDrop presets, N and P go on and back, X picks a random one, K keeps the one on screen and D marks a favorite. **Some styles can flash.** The style called Calm never does.
 

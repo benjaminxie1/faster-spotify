@@ -14,7 +14,7 @@ Faster Spotify uses the two official ways in: the [Web API](https://developer.sp
 
 ## Your decision
 
-Lyrics, the equalizer and the visualizer are off until you turn them on. Spotify's [developer policy](https://developer.spotify.com/policy) may not allow them, so decide for yourself.
+Spotify's [developer policy](https://developer.spotify.com/policy) may not allow lyrics, the equalizer and the visualizer. You can turn each off in Settings.
 
 ## Does this change my Spotify account?
 

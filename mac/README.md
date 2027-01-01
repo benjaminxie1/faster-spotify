@@ -67,7 +67,7 @@ Right-to-left languages are not there yet. They would need the fixed x offsets, 
 
 ## Lyrics
 
-⌘L or the speech bubble opens lyrics for the playing song. They are off until you turn them on in that panel, because lrclib.net then gets each song's title, first artist, album and length. Nothing else is sent, and it asks only while lyrics can be seen. Lyrics that were found are kept in ~/Library/Caches/local.benjaminx.Needle/lyrics, at most 5 MB, one file a song with the words and times only; Settings turns that off and clears them. Whoever said yes before 0.9 has it off. Spotify's Developer Policy names third-party lyrics, so they can be left out: delete Lyrics.swift, LyricsShelf.swift, FullLyrics.swift, LyricsTest.swift and the `extras` line in ui.sh.
+⌘L or the speech bubble opens lyrics for the playing song. They are on from the start and can be turned off in Settings. lrclib.net gets each song's title, first artist, album and length. Nothing else is sent, and it asks only while lyrics can be seen. Lyrics that were found are kept in ~/Library/Caches/local.benjaminx.Needle/lyrics, at most 5 MB, one file a song with the words and times only; Settings turns that off and clears them. Whoever said yes before 0.9 has it off. Spotify's Developer Policy names third-party lyrics, so they can be left out: delete Lyrics.swift, LyricsShelf.swift, FullLyrics.swift, LyricsTest.swift and the `extras` line in ui.sh.
 
 F (or ⇧⌘L) fills the screen with them, over the cover's colours or over the visualizer: V switches, N and P change its preset or style, Q shows the queue, and Esc or F leaves. The visualizer is dimmed behind the words so that they keep 4.5 to 1. From the visualizer, F puts the words over it and goes back to it.
 
@@ -92,7 +92,7 @@ The chooser (`SkinChooser` in SkinShelf.swift) is a row in Settings; View > Mini
 
 - Skin.swift reads the file: an archive of bitmaps and text files from a stranger. Only the 15 bitmaps and 3 text files it knows are unpacked, in memory, each with a limit; nothing from the archive is ever written to disk. Names, sizes and offsets in it are never trusted.
 - SkinFace.swift is the state of the player, its controls with their places and hover labels, and the picture of both, 275 pixels wide. SkinWindow.swift is the window around it. SkinArt.swift draws the built-in skin, which also fills in for sheets a skin leaves out.
-- The spectrum moves only when the equalizer or the visualizer has been turned on before, since both need macOS's permission to hear the player.
+- The spectrum moves only once the equalizer or the visualizer has been used, since macOS asks for permission then.
 - There is no balance, no preamp, and no way to take a song out of the queue, because Spotify or our sound path has none; those parts of the picture stand still.
 
 To leave all of it out, delete the Skin*.swift files and their line in ui.sh.

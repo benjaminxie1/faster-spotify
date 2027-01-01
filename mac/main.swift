@@ -32,6 +32,8 @@ func conceal(_ w:NSWindow){
     w.alphaValue=0;w.ignoresMouseEvents=true;w.isRestorable=false
     w.collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary]   // or the accessibility checks lose it when the user changes desktops
 }
+/// On until the listener turns them off. The equalizer starts flat, so macOS asks about sound only when it, or the visualizer, is used.
+let fromTheStart:[String:Any]=["lyrics":true,"lyricsKeep":true,"soundOn":true,"visualOK":true]
 let player=Player()
 enum KeyAction:Equatable {case up,down,open,toggle,hide,none}
 /// What a plain key press does in the main window. `control`: keyboard navigation is on and something other than text has focus,
@@ -333,6 +335,7 @@ if milkTest {runMilkTest()}
 #else
 if milkTest {print("FAIL built without MilkDrop");exit(1)}
 #endif
+if !hidden {UserDefaults.standard.register(defaults:fromTheStart)}
 UserDefaults.standard.register(defaults:["NSInitialToolTipDelay":350])   // what an icon does, in milliseconds under the pointer: macOS waits well over a second
 let delegate=Delegate()
 let app=NSApplication.shared
