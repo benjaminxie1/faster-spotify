@@ -22,11 +22,12 @@ def send(o):
     c.sendall(b"\x81"+(bytes([n]) if n<126 else b"\x7e"+struct.pack(">H",n))+b)
 ent=lambda u,n:{"uri":u,"entity_type":"track","decorations":{"identity":{"name":n},"visual_identity":{"cover":[{"url":"https://i.scdn.co/s","size":"small"},{"url":"https://i.scdn.co/d","size":"default"}]},"parent":{"entity":{"decorations":{"identity":{"name":"Album"}}}},"creators":[{"entity":{"decorations":{"identity":{"name":"Artist"}}}}],"playback":{"duration_ms":210000}}}
 st={"status":"idle","uri":"","pos":0,"vol":int(opt("--initial-volume")),"sh":False,"ctx":False,"tr":False}
-def state(): send({"type":"playback_state","status":st["status"],"item":ent(st["uri"],"Song") if st["uri"] else {},"volume":st["vol"],"is_active":True,
+has=lambda n:os.path.exists(os.path.join(data,n))   # what a test asks for: "unpaired" never signs in, "carry" music comes along on activate, "slowvol" is late, "fixedvol" never obeys, "novol", "noanswer" and "nostate" leave something out
+def state(): has("nostate") or send(({} if has("novol") else {"volume":st["vol"]})|{"type":"playback_state","status":st["status"],"item":ent(st["uri"],"Song") if st["uri"] else {},"is_active":True,
   "position":{"position_ms":st["pos"],"timestamp_ms":int(time.time()*1000),"speed":1.0 if st["status"]=="playing" else 0.0},
   "options":{"shuffle":st["sh"],"repeat":"track" if st["tr"] else "context" if st["ctx"] else "off"}})
 send({"type":"auth_state","logged_in":False,"is_active":False})
-threading.Timer(.4,lambda:(send({"type":"auth_state","logged_in":True,"is_active":True}),state())).start()
+has("unpaired") or threading.Timer(.4,lambda:(send({"type":"auth_state","logged_in":True,"is_active":True}),state())).start()
 while True:
     x=f.read(2)
     if len(x)<2: bye()
@@ -37,13 +38,17 @@ while True:
     if x[0]&15!=1: continue
     q=json.loads(b); k=q["command"]; log("cmd",q)
     if k=="get_queue": send({"type":"queue_changed","previous":[],"upcoming":[{"uid":"1","source":"queue","item":ent("spotify:track:next","Next")}]}); continue
+    if k=="activate" and has("carry"): st["status"]="playing"; st["uri"]="spotify:track:carried"
     if k=="play": st["status"]="playing"; st["uri"]=q.get("uri",st["uri"]); st["pos"]=0 if "uri" in q else st["pos"]
     if k=="pause": st["status"]="paused"
     if k=="seek": st["pos"]=q["position_ms"]
-    if k=="set_volume": st["vol"]=q["volume"]
+    if k=="set_volume" and not has("fixedvol"):
+        def louder(v=q["volume"]): st["vol"]=v; log("volume",v); has("novol") or has("nostate") or send({"type":"volume_changed","volume":v})
+        threading.Timer(.3,louder).start() if has("slowvol") else st.update(vol=q["volume"])
+    if k in ("play","activate","skip_next") and st["status"]=="playing": log("sounds",st["vol"])
     if k=="set_shuffle": st["sh"]=q["enabled"]
     if k=="set_repeat_context": st["ctx"]=q["enabled"]
     if k=="set_repeat_track": st["tr"]=q["enabled"]
     if k=="skip_prev": send({"type":"error","message":"no previous"}); continue
-    if k!="get_state": send({"type":"command_result","command":k})
+    if k!="get_state" and not has("noanswer"): send({"type":"command_result","command":k})
     state()

@@ -1,14 +1,21 @@
 import AppKit
 import SwiftUI
 import MediaPlayer
+import Combine
 
 typealias Object = [String:Any]
 struct Song:Equatable {
     var key:String, title:String, artist:String, seconds:Int
     var album:String, cover:String?
-    var kind="track"                 // "track", "playlist", "album" or "artist"
+    var kind="track"                 // "track", "episode", "playlist", "album", "artist", "show", or "file" and "fileset", see Files.swift
+    var credits=[Credit]()           // every artist, each with its own page
     var albumID="", artistID=""      // empty when unknown, as for songs reported by the player on this Mac
-    var own=false                    // a playlist the user may change
+    var lead=""                      // the first artist, whose name may hold a comma
+    var date="", detail=""           // an episode's day, and what it or its podcast says about itself
+    var own=false, mine=false        // a playlist the user may change; one they own, so may rename
+    var bare=false                   // a music file without a title, named after the file: nothing to look up elsewhere
+    var added=0, by=""               // when it was put in the list, in seconds since 1970, and who did
+    var place:Int?                   // position in the whole playlist; rows leave out what can't be played
     init?(_ obj:Object) {
         guard let id=obj["id"] as? String, let title=obj["name"] as? String else {return nil}
         self.key=String(id.split(separator:":").last ?? "")
@@ -18,9 +25,13 @@ struct Song:Equatable {
         cover=record["artwork"] as? String ?? (record["images"] as? [Object])?.last?["url"] as? String
         artist=(obj["artists"] as? [Object])?.compactMap{$0["name"] as? String}.joined(separator:", ") ?? (obj["owner"] as? [String])?.first ?? ""
         seconds=(obj["duration"] as? Object)?["secs"] as? Int ?? (obj["duration_ms"] as? Int ?? 0)/1000
-        kind=obj["kind"] as? String ?? "track";own=obj["own"] as? Bool ?? false
+        kind=obj["kind"] as? String ?? (id.hasPrefix("spotify:episode:") ? "episode":"track");own=obj["own"] as? Bool ?? false;mine=obj["mine"] as? Bool ?? false;place=obj["position"] as? Int
+        added=when(obj["added_at"] as? String);by=obj["added_by"] as? String ?? ""
+        date=obj["date"] as? String ?? "";detail=obj["detail"] as? String ?? ""
         albumID=(obj["album"] as? Object)?["id"] as? String ?? ""
-        artistID=(obj["artists"] as? [Object])?.first?["id"] as? String ?? ""
+        credits=(obj["artists"] as? [Object] ?? []).map{Credit(name:$0["name"] as? String ?? "",id:$0["id"] as? String ?? "")}
+        artistID=credits.first?.id ?? ""
+        lead=(obj["artists"] as? [Object])?.first?["name"] as? String ?? artist
     }
     /// What the "list" command takes: a bare key is a playlist, "album:key" an album.
     static func context(_ value:String)->String {"spotify:"+(value.contains(":") ? value:"playlist:"+value)}
@@ -32,17 +43,27 @@ struct Route {
 /// A list that was already loaded. Shown at once on return, and refreshed quietly when it is no longer fresh.
 struct Page {
     let rows:[Song],more:Bool,at:Date
+    var parts=[Part](),about:Song?   // see Pages.swift
 }
 struct Output:Identifiable {
-    let id:String,name:String,volume:Int
+    let id:String,name:String,volume:Int,kind:String
+    let locked:Bool,playing:Bool   // locked: Spotify takes no commands for it from other apps
     init?(_ d:Object) {
-        guard let key=d["id"] as? String,d["is_restricted"] as? Bool != true else{return nil}
-        id=key;name=d["name"] as? String ?? "Spotify";volume=d["volume_percent"] as? Int ?? 0
+        let key=d["id"] as? String ?? "";locked=key.isEmpty || d["is_restricted"] as? Bool==true;playing=d["is_playing"] as? Bool==true
+        guard !key.isEmpty || d["name"] is String else{return nil}
+        id=locked ? "locked:"+key+":"+(d["name"] as? String ?? ""):key   // never a real ID, so no command can reach it
+        name=d["name"] as? String ?? "Spotify";volume=d["volume_percent"] as? Int ?? 0;kind=(d["type"] as? String ?? "").lowercased()
     }
 }
 /// Playback position lives apart from Player, so the once-a-second tick redraws only the progress controls.
 final class Clock:ObservableObject {
     @Published var seconds=0
+    /// The last exact place the player gave, and when. The tick leaves it alone.
+    private(set) var exact=0.0,at=0.0
+    var time={ProcessInfo.processInfo.systemUptime}
+    let moved=PassthroughSubject<Void,Never>()
+    func set(_ s:Double){exact=s;at=time();if seconds != Int(s) {seconds=Int(s)};moved.send()}
+    func place(_ playing:Bool)->Double {playing ? exact+time()-at:exact}
 }
 /// Calls back with each line. The loop never returns while the pipe is open, so it must drain its own autorelease pool.
 func readLines(_ file:FileHandle,_ line:(Data)->Void){
@@ -65,21 +86,47 @@ final class Player:ObservableObject {
     @Published var forwardStack=[Route]()
     @Published var playlist:Song?
     @Published var queue=[Song]()
-    @Published var showQueue=false
+    @Published var showQueue=false {didSet{if showQueue && showLyrics {showLyrics=false}}}   // one side panel at a time
+    @Published var showLyrics=false {didSet{if showLyrics && showQueue {showQueue=false}}}
+    var sidePane:Bool {showQueue || showLyrics}
     @Published var outputs=[Output]()
+    @Published var sought=false   // the listener pressed Refresh, so something may be missing
+    var hintGoogle:Bool {sought && !listing && !outputs.contains{$0.kind.contains("cast")}}
     @Published var outputName="This Mac"
-    @Published var volume=70
+    @Published var volume=70 {didSet{if volume>0 {lastVolume=volume}}}
     @Published var queueLoading=false
     @Published var listing=false     // waiting for the device list
     @Published var engine=Engine.Phase.missing
     @Published var thisMac=true      // play here with Soloist, not on a remote Connect device
     @Published var showSetup=false
+    var typedID=""                    // so a cancelled sign-in does not ask for it again
     @Published var askID=false       // the sign-in screen asks for a client ID
     @Published var mini=UserDefaults.standard.object(forKey:"mini") as? Bool ?? true {didSet{if !mock {UserDefaults.standard.set(mini,forKey:"mini")}}}
+    @Published var island=Island.saved {didSet{if !mock {Island.saved=island}}}
     @Published var slim=UserDefaults.standard.bool(forKey:"slim") {didSet{if !mock {UserDefaults.standard.set(slim,forKey:"slim")}}}   // library closed to icons
     @Published var opened=0          // counts lists put on screen, so each starts at its selected row and not where the last was scrolled
     @Published var stale=false       // rows are the last search's results, waiting for the new ones
-    var pages=[String:Page](), shown=""
+    @Published var parts=[Part]()    // titled runs of rows, on pages that have them
+    lazy var files=Files(self,defaults:mock ? nil:.standard,store:mock ? nil:folder.appendingPathComponent("files.plist"))
+    @Published var local=false       // a music file has the player, not Spotify
+    lazy var library=Library(self)   // the sidebar, see Library.swift
+    @Published var source=""         // where the music was started from: "liked", "playlist:key", "album:key" or empty
+    lazy var order=Order(self)       // sorting and searching whole lists, see Order.swift
+    var columns=1, pickColumns=2, lastFilled:Song?  // covers in a row of the grid, and of quick picks; the last song `filled` completed
+    var pages=[String:Page](), shown="", edits=0
+    /// Drops saved pages that a change made wrong, and any still on their way.
+    func forget(_ prefix:String){
+        edits+=1;for k in pages.keys where k.hasPrefix(prefix) {pages[k]=nil}
+        if prefix=="lists:" {library.changed()}
+    }
+    var canEdit=false {didSet{if !canEdit {editor?.end();editor=nil}}}
+    @Published var offerEdit=false   // this sign-in is from before likes and edits
+    private var editor:Edit?
+    var edit:Edit? {
+        guard canEdit else{return nil}
+        if editor==nil {editor=Edit(self)}
+        return editor
+    }
     var freshFor:[String:Double]=["recent":15]   // seconds; other pages 60
     var helperTarget=""              // device the Web API currently points at
     lazy var soloist:Engine={
@@ -91,7 +138,8 @@ final class Player:ObservableObject {
     }
     @Published var localID=""
     @Published var targetID=""
-    var lastVolume=70
+    static let softVolume=20
+    var lastVolume=softVolume   // what Unmute goes back to; quiet when this device was never heard at another level
     /// @Published redraws everything even when the value is the same, so skip those writes.
     private func set<T:Equatable>(_ key:ReferenceWritableKeyPath<Player,T>,_ value:T){if self[keyPath:key] != value {self[keyPath:key]=value}}
     var refresh:Timer?
@@ -107,7 +155,9 @@ final class Player:ObservableObject {
         return a==b && (!a.isEmpty || (r.tab==tab && r.playlist?.key==playlist?.key && r.offset==offset))
     }
     private func forgetHere(){while let r=back.last,here(r) {back.removeLast()}}
+    var turned:(()->Void)?   // closes what covers the pages, when a page is opened
     func navigate(_ page:String,_ item:Song?=nil){
+        turned?()
         remember();query="";tab=page;playlist=item;offset=0;forgetHere();load()
     }
     /// The search text changed. The caller loads.
@@ -116,16 +166,17 @@ final class Player:ObservableObject {
         query=text;if section != "search" {forgetHere()}
     }
     func history(_ direction:Int){
+        turned?()
         let dest:Route
         if direction<0 {guard let r=back.popLast() else{return};forwardStack.append(location);dest=r}
         else {guard let r=forwardStack.popLast() else{return};back.append(location);dest=r}
         tab=dest.tab;query=dest.query;playlist=dest.playlist;offset=dest.offset;load(select:dest.selected)
     }
     func enter(){
-        if section=="lists",rows.indices.contains(selected) {navigate("playlist",rows[selected])}
+        if rows.indices.contains(selected) && !isSong(selected) {open(rows[selected])}
         else {play(selected)}
     }
-    func canQueue(_ i:Int)->Bool {section != "lists" && !stale && rows.indices.contains(i)}
+    func canQueue(_ i:Int)->Bool {!stale && isSong(i) && rows[i].queues}
     func openQueue(){
         showQueue.toggle();if showQueue {reloadQueue()}
     }
@@ -136,12 +187,12 @@ final class Player:ObservableObject {
         send("queue"){r in
             guard mine==self.queueAsk else{return}   // replies can arrive out of order
             self.queueLoading=false
-            self.queue=((r["data"] as? Object)?["queue"] as? [Object] ?? []).compactMap(Song.init)
+            let list=(r["data"] as? Object)?["queue"];self.queue=list as? [Song] ?? (list as? [Object] ?? []).compactMap(Song.init)
             if let err=r["error"] as? String {self.say(err)}
         }
     }
     func syncPlayback(){
-        guard ready && !targetID.isEmpty && !mock && !thisMac else{return}
+        guard ready && !targetID.isEmpty && !thisMac else{return}
         let mine=choice
         send("refresh"){[weak self] r in
             if r["error"]==nil,self?.choice==mine {self?.receive(["event":"state","data":r["data"] ?? NSNull()])}
@@ -154,14 +205,15 @@ final class Player:ObservableObject {
         refresh=Timer.scheduledTimer(withTimeInterval:10,repeats:true){[weak self] _ in self?.syncPlayback()}
         refresh?.tolerance=1
     }
-    func listDevices(){
-        listing=ready
+    func listDevices(again:Bool=false){
+        listing=ready;sought=again
         let mine=choice
-        send("devices"){r in
+        send("devices","playing"){r in
             self.listing=false
             guard let d=r["data"] as? Object else {self.say(r["error"] as? String ?? "Device list unavailable");return}
             var found=(d["devices"] as? [Object] ?? []).compactMap(Output.init)
             self.localID=d["local"] as? String ?? ""
+            var seen=Set<String>();found=found.filter{!($0.locked && $0.name==Engine.deviceName) && seen.insert($0.id).inserted}
             if let here=found.first(where:{$0.name==Engine.deviceName}) {self.localID=here.id}
             else if self.engine == .ready,let here=Output(["id":"this-mac","name":Engine.deviceName]) {self.localID=here.id;found.insert(here,at:0)}
             self.outputs=found
@@ -175,25 +227,31 @@ final class Player:ObservableObject {
     }
     private var choice=0   // counts device picks, so a late reply cannot undo a newer one
     func output(_ device:Output){
-        choice+=1;dropStart()
+        guard !device.locked else{return}
+        files.leave();choice+=1;dropStart();dropMatch()
         let mine=choice
         if engine == .ready && device.id==localID {
             thisMac=true;refresh?.invalidate();refresh=nil
-            resetVolume();targetID=device.id;outputName="This Mac";message=pageError
-            soloist.command("activate"){err in if let err {self.message=err}}
-            soloist.command("get_state");return
+            resetVolume();volume=savedVolume;targetID=device.id;outputName="This Mac";message=pageError
+            solo=nil   // it may still be as loud as it was before the other device; becoming active can start the music
+            match(false,tell:true){[self] in
+                soloist.command("activate"){err in if let err {self.message=err}}
+                soloist.command("get_state")
+            }
+            return
         }
         helper("output",device.id){[self] r in
             guard mine==choice else{
                 // Spotify may have moved playback away after this Mac was picked again: take it back.
-                if thisMac && r["error"]==nil {helperTarget="";soloist.command("activate")}
+                if thisMac && r["error"]==nil {helperTarget="";match(false){self.soloist.command("activate")}}
                 return
             }
             if let err=r["error"] as? String {self.say(err);return}
             self.thisMac=false;self.helperTarget=device.id
-            self.resetVolume();self.targetID=device.id;self.volume=device.volume;self.message=self.pageError
+            self.resetVolume();self.targetID=device.id;self.heardVolume(device.volume);self.message=self.pageError
             self.outputName=device.name
             self.startUpdates()
+            if self.local {self.helper("pause",""){_ in}}   // a file was started meanwhile
         }
     }
 
@@ -201,9 +259,42 @@ final class Player:ObservableObject {
     var needsSetup:Bool {
         switch engine {case .missing,.needsKey,.needsPairing,.failed:return true;default:return false}
     }
+    // Nothing starts on this Mac while its player is louder than the slider. Its answer to a command only says that it was
+    // passed on, so what counts is the volume it reports itself.
+    private(set) var soloPlays=false
+    private var solo:Int?,matching=[(start:Bool,go:()->Void)](),matchTurn=0,matchTold=false
+    var matchLimit=1.5   // seconds
+    private var matched:Bool {matching.isEmpty && (solo ?? 101)<=volume+1}   // it may round
+    /// `tell`: sends the slider's volume even if the player may be quieter. `go` runs once, after `matchLimit` at the latest, and is not held again.
+    private func match(_ start:Bool,tell:Bool=false,_ go:@escaping ()->Void){
+        if matched && !tell {go();return}
+        matching.append((start,go));guard matching.count==1 else{return}
+        matchTurn+=1
+        let mine=matchTurn
+        matchTold=false
+        if solo==nil && !tell {soloist.command("get_state")} else {tellVolume()}   // just started: most often it is right
+        DispatchQueue.main.asyncAfter(deadline:.now()+matchLimit){
+            guard mine==self.matchTurn else{return}
+            if !self.matchTold {self.tellVolume()}
+            if let v=self.solo {if v>self.volume {self.heardVolume(v)}} else {self.solo=self.volume}   // it keeps its own: the slider tells the truth, once the listener has let go of it. Or it never says: then it was told
+            self.openMatch()
+        }
+    }
+    private func tellVolume(){
+        let mine=matchTurn;matchTold=true
+        soloist.command("set_volume",["volume":volume]){_ in if mine==self.matchTurn {self.soloist.command("get_state")}}
+    }
+    private func openMatch(){matchTurn+=1;let run=matching;matching=[];for r in run {r.go()}}
+    private func dropMatch(){matchTurn+=1;matching=[]}
+    /// The player on this Mac told its volume.
+    private func soloVolume(_ v:Int){
+        solo=v
+        if matching.isEmpty {heardVolume(v)} else if v<=volume+1 {openMatch()} else if !matchTold {tellVolume()}
+    }
+    private var savedVolume:Int {soloist.defaults.object(forKey:"volume") as? Int ?? 70}
     func startEngine(){
         guard !mock else{return}
-        soloist.start(volume:soloist.defaults.object(forKey:"volume") as? Int ?? 70)
+        soloist.start(volume:savedVolume);if thisMac && !local {volume=savedVolume}   // not what a phone had before
         engine=soloist.phase
     }
     func installEngine(){soloist.install{err in if err==nil {self.startEngine()}}}
@@ -213,24 +304,37 @@ final class Player:ObservableObject {
     func engineChanged(_ phase:Engine.Phase){
         engine=phase
         if phase == .ready {message=pageError;if ready && !outputs.isEmpty {listDevices()}}   // the list is fetched when it is opened
-        else {dropStart()}
-        if phase != .ready && thisMac {playing=false;tick?.invalidate();helperTarget=""}
+        else {dropStart();dropMatch();solo=nil;soloPlays=false}
+        if phase != .ready && thisMac {if !local {playing=false;tick?.invalidate()};helperTarget=""}
         if ready && thisMac && (phase == .needsPairing || phase == .needsKey || phase == .missing) {showSetup=true}
     }
     func engineEvent(_ m:Object){
-        guard thisMac else{return}
+        let level=(m["volume"] as? NSNumber)?.intValue
+        guard thisMac else{
+            if let level {solo=level}
+            if m["type"] as? String=="playback_state" {   // a phone may start it while another device is chosen here
+                let was=soloPlays;soloPlays=["playing","buffering"].contains(m["status"] as? String ?? "")
+                if soloPlays && !was {files.joined()}
+            }
+            if !soloPlays {files.soloQuiet()}
+            return
+        }
         switch m["type"] as? String {
+        case "volume_changed":if let level {soloVolume(level)}
         case "playback_state":
             let pos=m["position"] as? Object ?? [:], opts=m["options"] as? Object ?? [:]
-            let status=m["status"] as? String ?? "idle"
-            if let v=(m["volume"] as? NSNumber)?.intValue {heardVolume(v)}
-            var state:Object=["is_playing":status=="playing" || status=="buffering","progress_ms":position(pos),
+            let status=m["status"] as? String ?? "idle",sounds=status=="playing" || status=="buffering"
+            var state:Object=["is_playing":sounds,"progress_ms":position(pos),
                 "shuffle_state":opts["shuffle"] as? Bool ?? false,"repeat_state":opts["repeat"] as? String ?? "off"]
             if let item=m["item"] as? Object,item["uri"] as? String != "" {state["item"]=Engine.track(item)}
+            soloPlays=sounds
+            files.heard(sounds)
+            if let level {soloVolume(level)}   // after that: when the file ends, the slider is Spotify’s again
             receive(["event":"state","data":state],engine:true)
-            if let s=starting,s.sent,playing,let key=now?.key,key != s.before || (s.ids.contains(key) && elapsed<3) {starting?.seen=true;landed()}
-        case "position_sync":elapsed=position(m["position"] as? Object ?? [:])/1000;publishPosition()
-        case "volume_changed":if let v=(m["volume"] as? NSNumber)?.intValue {heardVolume(v)}
+            if !sounds {files.soloQuiet()}
+            if let s=starting,s.sent,sounds,let key=Song(state["item"] as? Object ?? [:])?.key,key != s.before || (s.ids.contains(key) && position(pos)<3000) {starting?.seen=true;landed()}
+        case _ where local:break   // the rest is about what Spotify would play
+        case "position_sync":clock.set(Double(position(m["position"] as? Object ?? [:]))/1000);publishPosition()
         case "options_changed":
             let o=m["options"] as? Object ?? [:]
             set(\.shuffle,o["shuffle"] as? Bool ?? shuffle);set(\.mode,o["repeat"] as? String ?? mode)
@@ -248,10 +352,10 @@ final class Player:ObservableObject {
         MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPNowPlayingInfoPropertyElapsedPlaybackTime]=elapsed
     }
     /// Handles playback requests on this Mac. Returns false for requests the Web API helper should serve.
-    func playHere(_ op:String,_ value:String,_ done:@escaping (Object)->Void)->Bool {
+    func playHere(_ op:String,_ value:String,_ done:@escaping (Object)->Void,matched ok:Bool=false)->Bool {
         let result:(String?)->Void={err in done(err.map{["error":$0]} ?? ["data":NSNull()])}
         let simple=["resume":"play","pause":"pause","next":"skip_next","previous":"skip_prev"]
-        let known=simple.keys.contains(op) || ["track","list","seek","volume","shuffle","repeat","add","queue"].contains(op)
+        let known=simple.keys.contains(op) || ["track","episode","list","seek","volume","shuffle","repeat","add","queue"].contains(op)
         guard known else{return false}
         guard engine == .ready else{
             if op=="queue" {done(["data":["queue":[]] as Object]);return true}
@@ -259,13 +363,22 @@ final class Player:ObservableObject {
             result(engine == .starting ? "The player is still starting. Try again in a moment.":"Finish setting up playback on this Mac.")
             return true
         }
-        if starting != nil && (simple.keys.contains(op) || op=="track" || op=="list") {hold(op,value,done);return true}
+        if starting != nil && (simple.keys.contains(op) || ["track","list","episode"].contains(op)) {hold(op,value,done);return true}
+        if op=="pause" && !matching.isEmpty {   // what waits to start won't; and once more after a change of device, which may start the music
+            matching.removeAll{$0.start}
+            if !matching.isEmpty {soloist.command("pause");match(false){self.soloist.command("pause",[:],result)};return true}
+            dropMatch()
+        }
+        if ["resume","next","previous","track","list","episode"].contains(op) && !ok && !matched {
+            match(true){if !self.playHere(op,value,done,matched:true) {done(["data":NSNull()])}};return true
+        }
         if let name=simple[op] {soloist.command(name,[:],result);return true}
         switch op {
         case "list":soloist.command("play",["uri":Song.context(value)],result)
         case "track":
             let ids=value.split(separator:",").map(String.init)
             if ids.count==1 {soloist.command("play",["uri":"spotify:track:"+value],result)}else{playMany(ids,result)}
+        case "episode":soloist.command("play",["uri":"spotify:episode:"+value],result)
         case "seek":soloist.command("seek",["position_ms":Int(value) ?? 0],result)
         case "volume":
             soloist.defaults.set(Int(value) ?? 70,forKey:"volume")
@@ -275,7 +388,8 @@ final class Player:ObservableObject {
             let first=value=="track" ? "set_repeat_context":"set_repeat_track", second=value=="track" ? "set_repeat_track":"set_repeat_context"
             soloist.command(first,["enabled":false])
             soloist.command(second,["enabled":value != "off"],result)
-        case "add":soloist.command("add_to_queue",["uri":"spotify:track:"+value],result)
+        case "add":
+            if value.hasPrefix("episode:") {queueHere(value,result)} else {soloist.command("add_to_queue",["uri":Song.uri(value)],result)}
         default:soloist.queue{list in done(["data":["queue":list] as Object])}
         }
         return true
@@ -285,10 +399,11 @@ final class Player:ObservableObject {
     // or the list would undo it.
     private struct Start {let ids:[String],before:String?;var sent=false,replied=false,seen=false,abandoned=false}
     private var starting:Start?
+    var listStarting:Bool {starting != nil || matching.contains{$0.start}}
     private var startToken=0
     private var held=[(op:String,value:String,done:(Object)->Void)]()
     private func hold(_ op:String,_ value:String,_ done:@escaping (Object)->Void){
-        if op=="track" || op=="list" {
+        if ["track","list","episode"].contains(op) {
             for h in held {h.done(["data":NSNull()])}
             held=[];starting?.abandoned=true
         }
@@ -311,13 +426,13 @@ final class Player:ObservableObject {
         }
         // Runs a step unless the start was replaced or gave up waiting.
         func alive()->Bool {
-            guard mine==startToken else{done(nil);return false}
+            guard mine==startToken,starting?.sent==false else{done(nil);return false}
             if starting?.abandoned==true && starting?.sent==false {done(nil);finishStart();return false}
             return true
         }
         func replied(){starting?.replied=true;expire(2);landed()}
         func fallback(){
-            helperTarget="";starting?.sent=true
+            helperTarget="";starting?.sent=true;expire(2)
             soloist.command("play",["uri":"spotify:track:"+ids[0]]){err in
                 done(err);if mine==self.startToken {replied()}
             }
@@ -331,12 +446,15 @@ final class Player:ObservableObject {
                 else {fallback()}
             }
         }
-        expire(3)
+        DispatchQueue.main.asyncAfter(deadline:.now()+3){   // no answer yet: the first song alone is better than nothing
+            guard mine==self.startToken else{return}
+            if let s=self.starting,!s.sent,!s.abandoned,!self.held.contains(where:{$0.op=="pause"}) {fallback()} else {self.finishStart()}
+        }
         if !helperTarget.isEmpty && helperTarget==localID {go();return}
         helper("devices",""){r in
             guard alive() else{return}
             let all=((r["data"] as? Object)?["devices"] as? [Object] ?? []).compactMap(Output.init)
-            guard let here=all.first(where:{$0.name==Engine.deviceName}) else{fallback();return}
+            guard let here=all.first(where:{$0.name==Engine.deviceName && !$0.locked}) else{fallback();return}
             self.localID=here.id;self.targetID=here.id
             self.helper("output",here.id){r in
                 guard alive() else{return}
@@ -355,8 +473,9 @@ final class Player:ObservableObject {
     private var now0:TimeInterval {ProcessInfo.processInfo.systemUptime}
     private var volumeBusy:Bool {volumeSent.map{now0-$0<volumeLimit} ?? false}   // a lost reply must not block volume for good
     var volumeLimit=5.0, volumeRest=2.0   // seconds
-    func resetVolume(){volumeToken+=1;volumeSent=nil;nextVolume=nil;lateVolume=nil;volumeQuiet=0}
+    func resetVolume(){volumeToken+=1;volumeSent=nil;nextVolume=nil;lateVolume=nil;volumeQuiet=0;lastVolume=Self.softVolume}
     func heardVolume(_ v:Int){
+        if local {files.kept=v;return}
         if volumeBusy {return}
         let wait=volumeQuiet-now0
         if wait<=0 {set(\.volume,v);return}
@@ -364,7 +483,7 @@ final class Player:ObservableObject {
         lateVolume=v
         let mine=volumeToken
         Timer.scheduledTimer(withTimeInterval:wait+0.05,repeats:false){_ in
-            if mine==self.volumeToken,let v=self.lateVolume {self.lateVolume=nil;self.set(\.volume,v)}
+            if mine==self.volumeToken,let v=self.lateVolume {self.lateVolume=nil;self.heardVolume(v)}
         }
     }
     func changeVolume(_ level:Int){
@@ -396,14 +515,15 @@ final class Player:ObservableObject {
     @Published var query=""
     @Published var tab="recent"
     @Published var message="" {didSet{passing=false;if !message.isEmpty {notice+=1}}}
-    private var passing=false, pageError=""   // the message is about a command; what is wrong with the page itself
+    private var passing=false
+    var pageError=""   // the message is about a command; what is wrong with the page itself
     @Published var notice=0   // counts messages, so VoiceOver also speaks a repeated one
     @Published var mode="off"
     @Published var rows=[Song]()
     @Published var selected=0
     @Published var now:Song?
     let clock=Clock()
-    var elapsed:Int {get{clock.seconds} set{if clock.seconds != newValue {clock.seconds=newValue}}}
+    var elapsed:Int {get{clock.seconds} set{clock.set(Double(newValue))}}
     var playAfterSearch=false
     var offset=0, serial=0, generation=0, epoch=0
     var deferred:DispatchWorkItem?
@@ -415,7 +535,7 @@ final class Player:ObservableObject {
     var tick:Timer?
     lazy var web=Web(folder:folder)
     /// Goes straight in with a saved sign-in; otherwise asks for the client ID once, then for the user's OK in the browser.
-    func start(){
+    func start(as new:String?=nil){
         if connecting || ready {stop()}
         connecting=true;askID=false
         status="Connecting to Spotify…"
@@ -425,64 +545,71 @@ final class Player:ObservableObject {
         web.warn={[weak self] in self?.say($0)}
         web.expired={[weak self] in self?.stop();self?.web.defaults.removeObject(forKey:"connected");self?.status="Your Spotify sign-in expired. Connect again."}
         func go(){startEngine();receive(["event":"ready"])}
-        if web.signedIn {DispatchQueue.main.async{if mine==self.epoch {go()}};return}
+        if new==nil && web.signedIn {DispatchQueue.main.async{if mine==self.epoch {go()}};return}
         _ = startup?(false)
-        guard web.clientID != nil else{connecting=false;askID=true;status="Sign in to Spotify";return}
+        guard new != nil || web.clientID != nil else{connecting=false;askID=true;status="Sign in to Spotify";return}
         status="Allow Spotify access in your browser"
-        web.signIn{err in
+        web.signIn(as:new){err in
             guard mine==self.epoch else{return}
             if let err {self.stop();self.status=err} else {go()}
         }
     }
     func stop(){
-        epoch+=1;generation+=1;choice+=1;deferred?.cancel()
+        files.quit();files.last=nil
+        epoch+=1;generation+=1;choice+=1;deferred?.cancel();canEdit=false;offerEdit=false
         if !mock {soloist.stop();web.stop()}
-        resetVolume();dropStart();helperTarget="";thisMac=true;showSetup=false
+        resetVolume();dropStart();dropMatch();helperTarget="";thisMac=true;showSetup=false
         replies.removeAll();connecting=false;ready=false;busy=false
-        rows=[];now=nil;playing=false;query="";tab="recent";offset=0;message="";status="Sign in to Spotify"
+        rows=[];parts=[];lastFilled=nil;source="";library.clear();order.clear();now=nil;playing=false;query="";tab="recent";offset=0;message="";status="Sign in to Spotify"
         pages=[:];shown="";stale=false;more=false;queueLoading=false
         tick?.invalidate();tick=nil
         refresh?.invalidate();refresh=nil;outputs=[];back=[];forwardStack=[];playlist=nil
-        listing=false;queue=[];showQueue=false;outputName="This Mac";targetID="";localID=""
+        listing=false;sought=false;queue=[];showQueue=false;showLyrics=false;outputName="This Mac";targetID="";localID=""
         if !mock {MPNowPlayingInfoCenter.default().nowPlayingInfo=nil}
     }
     func signOut(){
-        stop()
+        stop();order.forgetAll()
         web.defaults.removeObject(forKey:"connected")
         do {try web.signOut()} catch {status="Couldn’t remove saved sign-in. Check Application Support/Needle."}
     }
-    func receive(_ m:Object,engine:Bool=false){
+    /// `file`: the state is that of a music file, not Spotify's.
+    func receive(_ m:Object,engine:Bool=false,local file:Song?=nil){
         if let id=m["id"] as? Int {replies.removeValue(forKey:id)?(m);return}
         switch m["event"] as? String {
         case "ready":
             ready=true;connecting=false
-            if !mock {web.defaults.set(true,forKey:"connected")}
+            if !mock {web.defaults.set(true,forKey:"connected");checkEdit()}
             let playNow=startup?(true) ?? false
             load()
             if !mock && needsSetup {showSetup=true}
             if playNow {play(0)}
         case "state":
             // While playing here, only the player on this Mac knows the state; the Web API's copy is late.
-            if thisMac && !engine && !mock {return}
-            let d=m["data"] as? Object ?? [:]
+            if thisMac && !engine && !mock && file==nil {return}
+            var d=m["data"] as? Object ?? [:]
+            let active=(d["device"] as? Object).flatMap(Output.init)
+            if active?.locked==true {d=[:]}   // its music is not ours to show or control
+            if file==nil {files.last=d;if files.on {if !thisMac {files.polled(d["is_playing"] as? Bool==true)};return}}   // kept for later
             let previous=now?.key
-            if let device=d["device"] as? Object,let active=Output(device) {
+            if let active,!active.locked {
                 if targetID != active.id {resetVolume()}
                 heardVolume(active.volume);set(\.outputName,active.name)
                 if targetID != active.id {targetID=active.id;if !mock && refresh==nil {startUpdates()}}
             }
-            set(\.now,Song(d["item"] as? Object ?? [:]))
+            set(\.now,file ?? Song(d["item"] as? Object ?? [:]))
             if previous != now?.key && showQueue {reloadQueue()}
+            if previous != now?.key && !mock {mediaSkips()}
+            if let from=(d["context"] as? Object)?["uri"] as? String {set(\.source,from.hasSuffix(":collection") ? "liked":from.split(separator:":").suffix(2).joined(separator:":"))}
             set(\.playing,d["is_playing"] as? Bool ?? false)
             set(\.shuffle,d["shuffle_state"] as? Bool ?? false)
             set(\.mode,d["repeat_state"] as? String ?? "off")
-            elapsed=(d["progress_ms"] as? Int ?? 0)/1000
+            clock.set(Double(d["progress_ms"] as? Int ?? 0)/1000)
             if mock {return}
             tick?.invalidate()
             if playing {
                 tick=Timer.scheduledTimer(withTimeInterval:1,repeats:true){ [weak self] _ in
                     guard let self,let s=self.now,self.elapsed<s.seconds else{return}
-                    self.elapsed+=1
+                    self.clock.seconds+=1
                 }
                 tick?.tolerance=0.2
             }
@@ -495,7 +622,7 @@ final class Player:ObservableObject {
         }
     }
     /// Shows a message about a command. The page's own error comes back when it is over.
-    private func say(_ text:String,for seconds:Double?=nil){
+    func say(_ text:String,for seconds:Double?=nil){
         message=text;passing=true
         guard let seconds else{return}
         let mine=notice
@@ -505,11 +632,13 @@ final class Player:ObservableObject {
     func send(_ op:String,_ value:String="",done:((Object)->Void)?=nil){
         guard ready else{return}
         let finish=done ?? {r in
-            if let err=r["error"] as? String {self.say(err)}
+            if let err=r["error"] as? String {self.say(err);if ["list","track","episode"].contains(op) {self.source=""}}
             else if op=="add" {self.say("Added to queue",for:2.5)}
             else if self.passing {self.message=self.pageError}
             if op=="add" && self.showQueue {self.reloadQueue()}
         }
+        if files.takes(op,value,finish) {return}
+        if op=="list" {set(\.source,value.contains(":") ? value:"playlist:"+value)}
         if thisMac && (!mock || engine != .missing) && playHere(op,value,finish) {return}
         helper(op,value,finish)
     }
@@ -522,33 +651,35 @@ final class Player:ObservableObject {
     }
     var section:String { query.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty ? tab : "search" }
     /// Shows the current page. A saved page appears at once; while typing, old results stay (dimmed) until new ones arrive.
-    func load(_ delay:Double=0,force:Bool=false,select:Int=0){
+    /// `quiet` reads the page on screen again and leaves its rows, place and message alone until then.
+    func load(_ delay:Double=0,force:Bool=false,select:Int=0,quiet:Bool=false){
         if mock {print("load",section,delay)}
-        playAfterSearch=false;generation+=1;deferred?.cancel();pageError="";message=""
-        let g=generation, op=section
-        let arg=op=="playlist" ? (playlist?.key ?? "")+":"+String(offset) : op=="search" ? query : String(offset)
-        let key=op+":"+arg.trimmingCharacters(in:.whitespaces), saved=force || op=="queue" ? nil:pages[key]
+        playAfterSearch=false;generation+=1;deferred?.cancel();if !quiet {pageError="";message=""}
+        let g=generation, op=section, before=edits
+        let arg=["playlist","album","show"].contains(op) ? (playlist?.key ?? "")+":"+String(offset) : op=="artist" || op=="fileset" ? playlist?.key ?? "" : op=="search" ? query : String(offset)
+        let key=op+":"+arg.trimmingCharacters(in:.whitespaces), saved=quiet ? Page(rows:rows,more:more,at:.distantPast):force || op=="queue" ? nil:pages[key]
         let typing=op=="search" && shown=="search" && !rows.isEmpty
         shown=op;stale=false
-        if let saved {rows=saved.rows;more=saved.more}
+        let whole=order.takes(op)
+        if op=="home" {openHome(select:select,force:force);return}
+        if whole {order.open(select:select,force:force,quiet:quiet);return}
+        if quiet {} else if let saved {rows=saved.rows;more=saved.more;set(\.parts,saved.parts);learn(saved)}
         else if typing && ready {stale=true}
-        else {rows=[];more=false}
+        else {rows=[];more=false;set(\.parts,[])}
         func place(_ i:Int)->Int {max(0,min(rows.count-1,i))}
-        selected=stale ? 0:place(select);if !stale {opened+=1}
+        selected=stale ? 0:place(select);if !stale && !quiet {opened+=1}
         guard ready else{return}
         busy=saved==nil
         if let saved,Date().timeIntervalSince(saved.at)<(freshFor[op] ?? 60) {return}
         let work=DispatchWorkItem {
             guard g==self.generation else{return}
             self.send(op,arg){r in
-                let page=r["data"] as? Object, err=r["error"] as? String
-                let list=(r["data"] as? [Object]) ?? (page?["items"] as? [Object]) ?? (page?["queue"] as? [Object]) ?? []
-                let new=Page(rows:list.compactMap(Song.init),more:page?["more"] as? Bool ?? false,at:Date())
-                if err==nil && op != "queue" {self.keep(new,key)}
+                let err=r["error"] as? String, new=Page(r["data"],op)
+                if err==nil && r["partial"] as? Bool != true && op != "queue" && before==self.edits {self.keep(new,key)}
                 guard g==self.generation else{return}
-                let first=self.stale;self.busy=false;self.stale=false;self.pageError=err ?? "";self.message=self.pageError
+                let first=self.stale;self.busy=false;self.stale=false;if !quiet {self.pageError=err ?? "";if err != nil || !self.passing {self.message=self.pageError}}
                 if err != nil && saved != nil {return}   // a failed refresh leaves the page as it was
-                self.more=new.more
+                self.more=new.more;self.set(\.parts,new.parts);self.learn(new)
                 if self.rows != new.rows {
                     let at=self.selected,picked=saved != nil && self.rows.indices.contains(at) ? self.rows[at].key:nil
                     self.rows=new.rows
@@ -556,26 +687,31 @@ final class Player:ObservableObject {
                 }
                 if first {self.opened+=1}
                 if self.playAfterSearch {self.playAfterSearch=false;self.play(0)}
-                if self.mock {print("received",op,list.count,self.rows.count)}
+                if self.mock {print("received",op,new.rows.count,self.rows.count)}
             }
         }
         deferred=work; if delay == 0 {work.perform()} else {DispatchQueue.main.asyncAfter(deadline:.now()+delay,execute:work)}
     }
-    private func keep(_ page:Page,_ key:String){
-        pages[key]=page
+    /// The page knows more about its album or artist than the row or name that led to it.
+    private func learn(_ page:Page){if let a=page.about,a.key==playlist?.key {set(\.playlist,a)}}
+    func keep(_ page:Page,_ key:String){
+        pages[key]=page;library.learn(page,key)
         if pages.count>12,let oldest=pages.min(by:{$0.value.at<$1.value.at}) {pages[oldest.key]=nil}
     }
     func play(_ i:Int){
         if busy && section=="search" {playAfterSearch=true;return}
         guard rows.indices.contains(i) else{return}
         selected=i
-        let playlist=section=="lists"
-        let ids=section=="liked" || section=="recent" ? rows[i...].map{$0.key}.joined(separator:",") : rows[i].key
-        send(playlist ? "list":"track",section=="playlist" ? rows[i...].map{$0.key}.joined(separator:",") : ids)
+        if ["show","liked"].contains(rows[i].kind) {open(rows[i]);return}   // no command starts one as a whole
+        if files.play(i) {return}
+        guard isSong(i) else{send("list",(rows[i].kind=="album" ? "album:":"")+rows[i].key);return}
+        if rows[i].kind=="episode" {set(\.source,rows[i].albumID.isEmpty ? "":"show:"+rows[i].albumID);send("episode",rows[i].key);return}
+        set(\.source,["playlist","album","liked","recent"].contains(section) ? spot:"")
+        send("track",section=="search" || section=="queue" ? rows[i].key : rest(i).map{$0.key}.joined(separator:","))
     }
     func toggle(){
         // While a list is starting, go by what was asked for last, not by the song it is replacing.
-        if starting != nil {send(held.last(where:{["pause","resume","track","list"].contains($0.op)})?.op=="pause" ? "resume":"pause");return}
+        if listStarting && !local {send(held.last(where:{["pause","resume","track","list","episode"].contains($0.op)})?.op=="pause" ? "resume":"pause");return}
         if now != nil {send(playing ? "pause":"resume")}else{play(selected)}
     }
     func media(){

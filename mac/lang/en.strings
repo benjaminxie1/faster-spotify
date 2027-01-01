@@ -1,0 +1,10 @@
+// English is in the Swift files. Only texts with plurals are here.
+"%lld Minutes" = { one = "%lld Minutes"; other = "%lld Minutes"; };
+"%lld albums" = { one = "%lld album"; other = "%lld albums"; };
+"%lld days ago" = { one = "%lld days ago"; other = "%lld days ago"; };
+"%lld episodes" = { one = "%lld episode"; other = "%lld episodes"; };
+"%lld folders" = { one = "%lld folder"; other = "%lld folders"; };
+"%lld presets" = { one = "%lld preset"; other = "%lld presets"; };
+"%lld songs" = { one = "%lld song"; other = "%lld songs"; };
+"Removed all %lld copies of %@" = { one = "Removed all %lld copies of %@"; other = "Removed all %lld copies of %@"; };
+"Skipped %lld files that are missing or can’t be read." = { one = "Skipped %lld file that is missing or can’t be read."; other = "Skipped %lld files that are missing or can’t be read."; };

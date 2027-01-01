@@ -13,7 +13,7 @@ final class Mini:NSPanel {
         level = .floating;isOpaque=false;backgroundColor = .clear;hasShadow=false
         hidesOnDeactivate=false;isReleasedWhenClosed=false;animationBehavior = .none
         collectionBehavior=[.canJoinAllSpaces,.fullScreenAuxiliary,.stationary,.ignoresCycle]
-        title="Mini Player";conceal(self)
+        title=tr("Mini Player");conceal(self)
         p.$mini.combineLatest(p.$ready).receive(on:DispatchQueue.main).sink{[weak self] on,ready in self?.update(on && ready)}.store(in:&watch)
         NotificationCenter.default.publisher(for:NSWindow.didMoveNotification,object:self).sink{[weak self] _ in
             guard let self,self.isVisible,!p.mock else{return}
@@ -61,18 +61,24 @@ struct Ring:View {
         }.frame(width:32,height:32)
     }
 }
+/// Glass came with macOS 26. Before it: the frosted ground of the system's own panels.
+private struct Glass:ViewModifier {
+    func body(content:Content)->some View {
+        if #available(macOS 26,*) {content.glassEffect(.regular,in:Capsule())} else {content.background(.regularMaterial,in:Capsule())}
+    }
+}
 struct MiniView:View {
     @ObservedObject var p:Player
     func button(_ name:String,_ title:String,_ size:CGFloat=14,action:@escaping ()->Void)->some View {
         Button(action:action){Image(systemName:name).font(.system(size:size,weight:.semibold)).frame(width:30,height:34).contentShape(Rectangle())}
-            .buttonStyle(.plain).accessibilityLabel(title)
+            .buttonStyle(.plain).accessibilityLabel(tr(title))
     }
     var body:some View {
         HStack(spacing:4){
             HStack(spacing:10){
                 Cover(song:p.now,size:40,radius:20)
                 VStack(alignment:.leading,spacing:1){
-                    Text(p.now?.title ?? "Nothing playing").font(.system(size:13,weight:.semibold))
+                    Text(p.now?.title ?? tr("Nothing playing")).font(.system(size:13,weight:.semibold))
                     if let s=p.now,!s.artist.isEmpty {Text(s.artist).font(.system(size:11)).foregroundStyle(.primary.opacity(0.7))}
                 }.lineLimit(1).frame(maxWidth:.infinity,alignment:.leading)
             }.contentShape(Rectangle())
@@ -84,7 +90,7 @@ struct MiniView:View {
             button("forward.fill","Next",12){p.send("next")}
         }
         .padding(.leading,8).padding(.trailing,10).frame(width:292,height:56)
-        .glassEffect(.regular,in:Capsule())
+        .modifier(Glass())
         .frame(width:Mini.size.width,height:Mini.size.height)
         .help("Double-click to open Faster Spotify. Right-click to hide.")
     }

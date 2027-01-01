@@ -10,7 +10,9 @@ final class Engine {
     static let archive=URL(string:"https://soloist-builds.spotifycdn.com/soloist_release_osx_arm64.tar.gz")!
     var binary:URL, data:URL, cache:URL
     var changed:((Phase)->Void)?, event:((Object)->Void)?
+    var pairingGrace=4.0;private var doubt:(run:Int,turn:Int)?,doubts=0
     private(set) var phase:Phase = .missing {didSet{if phase != oldValue {changed?(phase)}}}
+    var pid:pid_t? {process.flatMap{$0.isRunning ? $0.processIdentifier:nil}}
     private var process:Process?, socket:URLSessionWebSocketTask?
     private var token=0, retriedUpdate=false
     private var life=0   // changes on sign-out, so an install or key save that finishes later does not start the player again
@@ -52,7 +54,7 @@ final class Engine {
             try proc.run()
             process=proc
             findPort(port,mine,60)
-        }catch{phase = .failed("Couldn’t start the player: \(error.localizedDescription)")}
+        }catch{phase = .failed(tr("Couldn’t start the player: %@",error.localizedDescription))}
         // Builds expire after 90 days. Fetch a new one early; it is used from the next launch.
         let installed=defaults.object(forKey:"soloistInstalled") as? Date ?? .distantPast
         if Date().timeIntervalSince(installed)>45*86400 {fetch{_ in}}
@@ -73,7 +75,7 @@ final class Engine {
         if code==10 && !retriedUpdate {
             retriedUpdate=true
             install{err in if err==nil {self.start(volume:volume)}}
-        }else{phase = .failed(code==10 ? "This player build has expired and couldn’t be updated." : "The player quit unexpectedly (code \(code)).")}
+        }else{phase = .failed(code==10 ? "This player build has expired and couldn’t be updated." : tr("The player quit unexpectedly (code %lld).",Int(code)))}
     }
     // If the app crashed, its old player may still hold the data folder.
     private func clearOrphan(){
@@ -116,7 +118,12 @@ final class Engine {
     }
     private func receive(_ m:Object){
         switch m["type"] as? String {
-        case "auth_state":phase=(m["logged_in"] as? Bool ?? false) ? .ready : .needsPairing
+        case "auth_state":
+            if m["logged_in"] as? Bool ?? false {doubt=nil;phase = .ready}
+            else if phase != .needsPairing && doubt?.run != token {   // a paired player says this too, for a moment, until it has reached Spotify
+                doubts+=1;doubt=(token,doubts);phase = .starting;let mine=doubts
+                DispatchQueue.main.asyncAfter(deadline:.now()+pairingGrace){guard self.doubt?.turn==mine,self.doubt?.run==self.token else{return};self.doubt=nil;self.phase = .needsPairing}
+            }
         case "command_result":
             if let i=waiting.firstIndex(where:{$0.name==m["command"] as? String}) {waiting.remove(at:i).done(nil)}
         case "error":
@@ -149,10 +156,13 @@ final class Engine {
         func name(_ x:Object?)->String {((x?["decorations"] as? Object)?["identity"] as? Object)?["name"] as? String ?? ""}
         let covers=(d["visual_identity"] as? Object)?["cover"] as? [Object] ?? []
         let cover=(covers.first{$0["size"] as? String=="default"} ?? covers.first)?["url"] as? String
-        var album:Object=["name":name((d["parent"] as? Object)?["entity"] as? Object)]
+        func id(_ x:Object?)->String {(x?["uri"] as? String ?? "").split(separator:":").last.map(String.init) ?? ""}   // may be missing
+        let parent=(d["parent"] as? Object)?["entity"] as? Object   // a song's album, an episode's podcast
+        let made=(d["creators"] as? [Object] ?? []).map{["name":name($0["entity"] as? Object),"id":id($0["entity"] as? Object)]}
+        var album:Object=["name":name(parent),"id":id(parent)]
         if let cover {album["images"]=[["url":cover]]}
         return ["id":e["uri"] as? String ?? "","name":name(e),"album":album,
-                "artists":(d["creators"] as? [Object] ?? []).map{["name":name($0["entity"] as? Object)]},
+                "artists":(e["uri"] as? String ?? "").hasPrefix("spotify:episode:") ? [["name":name(parent),"id":""]]:made,
                 "duration_ms":((d["playback"] as? Object)?["duration_ms"] as? NSNumber)?.intValue ?? 0]
     }
 
@@ -175,7 +185,7 @@ final class Engine {
             try proc.run()
             try pipe.fileHandleForWriting.write(contentsOf:Data((key+"\n").utf8))
             try pipe.fileHandleForWriting.close()
-        }catch{done("Couldn’t run Soloist: \(error.localizedDescription)")}
+        }catch{done(tr("Couldn’t run Soloist: %@",error.localizedDescription))}
     }
     func forgetKey(){halt();hasKey=false;phase = .needsKey}
     func install(_ done:@escaping (String?)->Void){
@@ -195,7 +205,7 @@ final class Engine {
             done(e)
         }}
         session.downloadTask(with:Self.archive){file,response,error in
-            guard let file,(response as? HTTPURLResponse)?.statusCode==200 else{finish("Couldn’t download Soloist from Spotify. "+(error?.localizedDescription ?? ""));return}
+            guard let file,(response as? HTTPURLResponse)?.statusCode==200 else{finish(tr("Couldn’t download Soloist from Spotify. %@",error?.localizedDescription ?? ""));return}
             let fm=FileManager.default
             let temp=fm.temporaryDirectory.appendingPathComponent("soloist-"+UUID().uuidString)
             defer{try? fm.removeItem(at:temp)}
@@ -215,7 +225,7 @@ final class Engine {
                 try fm.createDirectory(at:target.deletingLastPathComponent(),withIntermediateDirectories:true,attributes:[.posixPermissions:0o700])
                 if fm.fileExists(atPath:target.path) {_=try fm.replaceItemAt(target,withItemAt:fresh)}else{try fm.moveItem(at:fresh,to:target)}
                 finish(nil)
-            }catch{finish("Couldn’t install Soloist: \(error.localizedDescription)")}
+            }catch{finish(tr("Couldn’t install Soloist: %@",error.localizedDescription))}
         }.resume()
     }
 }

@@ -26,6 +26,8 @@ func footprintMB()->Double {
     _=withUnsafeMutablePointer(to:&info){$0.withMemoryRebound(to:integer_t.self,capacity:Int(n)){task_info(mach_task_self_,task_flavor_t(TASK_VM_INFO),$0,&n)}}
     return Double(info.phys_footprint)/1048576
 }
+/// Everything malloc has handed out and not got back. Steadier than the footprint, which swings by several MB between runs.
+func liveBlocks()->Int {var s=malloc_statistics_t();malloc_zone_statistics(nil,&s);return Int(s.blocks_in_use)}
 func soak(){
     setbuf(stdout,nil)
     let p=player,cycles=1200,step=0.035
@@ -50,19 +52,22 @@ func soak(){
         p.receive(["id":m["id"]!,"data":data])
     }
     p.receive(["event":"ready"])
-    var marks=[Double]()
+    var marks=[Double](),live=[Int]()
     func cycle(_ n:Int){
-        if n>0 && n%(cycles/12)==0 {marks.append(footprintMB());FileHandle.standardError.write(Data(String(format:"cycle %d  %.1f MB  covers %d\n",n,marks.last!,FakeArt.served).utf8))}
+        if n>0 && n%(cycles/12)==0 {marks.append(footprintMB());live.append(liveBlocks());FileHandle.standardError.write(Data(String(format:"cycle %d  %.1f MB  live %d  covers %d\n",n,marks.last!,live.last!,FakeArt.served).utf8))}
         guard n<cycles else{
             // Drop the warm-up third, then compare the start and end of the rest.
             let rest=marks.suffix(8),early=rest.prefix(3).min()!,late=rest.suffix(3).min()!
-            let ok=late-early<3
-            print(String(format:"soak %@: %.1f MB -> %.1f MB over %d song changes, %d covers",ok ? "PASS":"FAIL",early,late,cycles,FakeArt.served))
+            // Live allocations: the last five marks against the five before. Good builds grew by 8,700 at most, ones that leaked fonts by 12,500 or more.
+            let mean={(a:ArraySlice<Int>) in a.reduce(0,+)/a.count},more=mean(live.suffix(5))-mean(live.suffix(10).prefix(5)),kept=more<10500
+            print("allocations \(kept ? "PASS":"FAIL"): \(more) more, of \(live.last!)")
+            let ok=late-early<3 && kept
+            print(String(format:"soak %@: %.1f MB -> %.1f MB over %d song changes, %d covers",late-early<3 ? "PASS":"FAIL",early,late,cycles,FakeArt.served))
             exit(ok ? 0:1)
         }
         p.receive(["event":"state","data":["item":song(),"is_playing":true,"progress_ms":n*37%200000] as Object])
         p.elapsed=n%200
-        if n%4==0 {p.navigate(["recent","liked","lists"][n/4%3])}
+        if n%4==0 {p.navigate(["recent","liked","lists","home"][n/4%4])}
         if n%9==0 {p.query="search \(n)";p.load()}
         if n%9==4 {p.query=""}
         if n%7==0 {p.openQueue()}

@@ -1,0 +1,221 @@
+Changes to libprojectM 4.1.8 for Faster Spotify, 2026-12-31. Same licence as libprojectM: LGPL 2.1 or later.
+1. projectm_opengl_render_frame_fbo, from projectM commit bd2b1ba9f4 by Kai Blaschke
+2. an HLSL identifier longer than the buffer is an error, from projectM commit a384daee36 by Carmine Paolino
+3. ProjectM::RenderFrame takes the framebuffer that 1 passes on (ours; projectM's main branch does the same)
+4. nothing of the PowerVR reader is compiled (ours): its three files came without a licence. milk-library.sh deletes them
+
+--- a/src/api/include/projectM-4/render_opengl.h
++++ b/src/api/include/projectM-4/render_opengl.h
+@@ -34,12 +34,17 @@
+ /**
+  * @brief Renders a single frame.
+  *
+- * @note Separate two-pass frame rendering is currently not supported by the C API as it is rarely used
+- *       and also depends on the loaded preset.
+- *
+  * @param instance The projectM instance handle.
+  */
+ PROJECTM_EXPORT void projectm_opengl_render_frame(projectm_handle instance);
++
++/**
++ * @brief Renders a single frame into a user-defined framebuffer object.
++ *
++ * @param instance The projectM instance handle.
++ * @param framebuffer_object_id The OpenGL FBO ID to render to.
++ */
++PROJECTM_EXPORT void projectm_opengl_render_frame_fbo(projectm_handle instance, uint32_t framebuffer_object_id);
+ 
+ #ifdef __cplusplus
+ } // extern "C"
+--- a/src/libprojectM/ProjectM.cpp
++++ b/src/libprojectM/ProjectM.cpp
+@@ -90,7 +90,7 @@
+     m_textureManager = std::make_unique<Renderer::TextureManager>(m_textureSearchPaths);
+ }
+ 
+-void ProjectM::RenderFrame()
++void ProjectM::RenderFrame(unsigned int targetFramebuffer)
+ {
+     // Don't render if window area is zero.
+     if (m_windowWidth == 0 || m_windowHeight == 0)
+@@ -166,8 +166,7 @@
+     // ToDo: Call the to-be-implemented render method in Renderer
+     m_activePreset->RenderFrame(audioData, renderContext);
+ 
+-    // ToDo: Allow external apps to provide a custom target framebuffer.
+-    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, 0);
++    glBindFramebuffer(GL_DRAW_FRAMEBUFFER, targetFramebuffer);
+     glViewport(0, 0, renderContext.viewportSizeX, renderContext.viewportSizeY);
+ 
+ #ifdef USE_GLES
+--- a/src/libprojectM/ProjectM.hpp
++++ b/src/libprojectM/ProjectM.hpp
+@@ -101,7 +101,7 @@
+ 
+     void ResetTextures();
+ 
+-    void RenderFrame();
++    void RenderFrame(unsigned int targetFramebuffer = 0);
+ 
+     void SetBeatSensitivity(float sensitivity);
+ 
+--- a/src/libprojectM/ProjectMCWrapper.cpp
++++ b/src/libprojectM/ProjectMCWrapper.cpp
+@@ -6,7 +6,9 @@
+ 
+ #include <cstring>
+ #include <sstream>
++#include <projectM-4/render_opengl.h>
+ 
++
+ namespace libprojectM {
+ 
+ void projectMWrapper::PresetSwitchRequestedEvent(bool isHardCut) const
+@@ -169,6 +171,12 @@
+ {
+     auto projectMInstance = handle_to_instance(instance);
+     projectMInstance->RenderFrame();
++}
++
++void projectm_opengl_render_frame_fbo(projectm_handle instance, uint32_t framebuffer_object_id)
++{
++    auto projectMInstance = handle_to_instance(instance);
++    projectMInstance->RenderFrame(framebuffer_object_id);
+ }
+ 
+ void projectm_set_beat_sensitivity(projectm_handle instance, float sensitivity)
+--- a/vendor/hlslparser/src/HLSLTokenizer.cpp
++++ b/vendor/hlslparser/src/HLSLTokenizer.cpp
+@@ -286,6 +286,12 @@
+     }
+ 
+     size_t length = m_buffer - start;
++    if (length >= s_maxIdentifier)
++    {
++        Error("Syntax error: identifier longer than %d characters", s_maxIdentifier - 1);
++        m_token = HLSLToken_EndOfStream;
++        return;
++    }
+     memcpy(m_identifier, start, length);
+     m_identifier[length] = 0;
+     
+--- a/vendor/SOIL2/CMakeLists.txt	2026-10-06 01:47:07
++++ b/vendor/SOIL2/CMakeLists.txt	2026-12-31 14:23:31
+@@ -6,7 +6,6 @@
+         image_helper.c
+         image_helper.h
+         pkm_helper.h
+-        pvr_helper.h
+         SOIL2.c
+         SOIL2.h
+         stb_image.h
+@@ -17,8 +16,6 @@
+         stbi_ext_c.h
+         stbi_pkm.h
+         stbi_pkm_c.h
+-        stbi_pvr.h
+-        stbi_pvr_c.h
+         )
+ 
+ target_include_directories(SOIL2
+@@ -45,6 +42,8 @@
+             )
+ endif()
+         
++target_compile_definitions(SOIL2 PRIVATE STBI_NO_PVR)
++
+ set_target_properties(SOIL2 PROPERTIES
+         FOLDER libprojectM
+         )
+--- a/vendor/SOIL2/SOIL2.c
++++ b/vendor/SOIL2/SOIL2.c
+@@ -116,7 +116,9 @@
+ #include "stb_image_write.h"
+ #include "image_helper.h"
+ #include "image_DXT.h"
++#ifndef STBI_NO_PVR
+ #include "pvr_helper.h"
++#endif
+ #include "pkm_helper.h"
+ 
+ #include <stdlib.h>
+@@ -393,6 +395,7 @@
+ 		}
+ 	}
+ 
++#ifndef STBI_NO_PVR
+ 	if( flags & SOIL_FLAG_PVR_LOAD_DIRECT )
+ 	{
+ 		tex_id = SOIL_direct_load_PVR( filename, reuse_texture_ID, flags, 0 );
+@@ -402,6 +405,7 @@
+ 			return tex_id;
+ 		}
+ 	}
++#endif
+ 
+ 	if( flags & SOIL_FLAG_ETC1_LOAD_DIRECT )
+ 	{
+@@ -529,6 +533,7 @@
+ 		}
+ 	}
+ 
++#ifndef STBI_NO_PVR
+ 	if( flags & SOIL_FLAG_PVR_LOAD_DIRECT )
+ 	{
+ 		tex_id = SOIL_direct_load_PVR_from_memory(
+@@ -540,6 +545,7 @@
+ 			return tex_id;
+ 		}
+ 	}
++#endif
+ 
+ 	if( flags & SOIL_FLAG_ETC1_LOAD_DIRECT )
+ 	{
+@@ -1004,6 +1010,7 @@
+ 		}
+ 	}
+ 
++#ifndef STBI_NO_PVR
+ 	if ( flags & SOIL_FLAG_PVR_LOAD_DIRECT )
+ 	{
+ 		tex_id = SOIL_direct_load_PVR( filename, reuse_texture_ID, flags, 1 );
+@@ -1013,6 +1020,7 @@
+ 			return tex_id;
+ 		}
+ 	}
++#endif
+ 
+ 	if ( flags & SOIL_FLAG_ETC1_LOAD_DIRECT )
+ 	{
+@@ -1108,6 +1116,7 @@
+ 		}
+ 	}
+ 
++#ifndef STBI_NO_PVR
+ 	if ( flags & SOIL_FLAG_PVR_LOAD_DIRECT )
+ 	{
+ 		tex_id = SOIL_direct_load_PVR_from_memory(
+@@ -1119,6 +1128,7 @@
+ 			return tex_id;
+ 		}
+ 	}
++#endif
+ 
+ 	if ( flags & SOIL_FLAG_ETC1_LOAD_DIRECT )
+ 	{
+@@ -2283,6 +2293,7 @@
+ 	return tex_ID;
+ }
+ 
++#ifndef STBI_NO_PVR
+ unsigned int SOIL_direct_load_PVR_from_memory(
+ 		const unsigned char *const buffer,
+ 		int buffer_length,
+@@ -2599,6 +2610,7 @@
+ 	SOIL_free_image_data( buffer );
+ 	return tex_ID;
+ }
++#endif
+ 
+ unsigned int SOIL_direct_load_ETC1_from_memory(
+ 		const unsigned char *const buffer,

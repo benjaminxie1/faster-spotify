@@ -31,11 +31,11 @@ func runWebTest()->Never {
     let earlier=String(repeating:"e",count:32)   // the ID of a sign-in from an older version
     let shared=temp.appendingPathComponent(earlier+"_token.json")
     /// A signed-in client. The file looks as the old helper wrote it.
-    func client(expired:Bool=false,rules:[Object]=[])->Web {
+    func client(expired:Bool=false,rules:[Object]=[],scope:String="a b")->Web {
         for f in (try? FileManager.default.contentsOfDirectory(at:temp,includingPropertiesForKeys:nil)) ?? [] {try? FileManager.default.removeItem(at:f)}
         defaults.removeObject(forKey:"clientID")
         let at=ISO8601DateFormatter().string(from:Date()+(expired ? -60:3600)).replacingOccurrences(of:"Z",with:".123456789Z")
-        try! JSONSerialization.data(withJSONObject:["access_token":"old","expires_in":3600,"expires_at":at,"refresh_token":"keep","scope":"a b"]).write(to:shared)
+        try! JSONSerialization.data(withJSONObject:["access_token":"old","expires_in":3600,"expires_at":at,"refresh_token":"keep","scope":scope]).write(to:shared)
         _=http("/_rules",["rules":rules])
         let w=Web(folder:temp,defaults:defaults);w.api=URL(string:base+"/v1/")!;w.accounts=URL(string:base+"/")!;w.port=door;return w
     }
@@ -56,14 +56,87 @@ func runWebTest()->Never {
     r=ask(w,"liked","0");check(rows(r).count==2 && (r["data"] as? Object)?["more"] as? Bool==true,"liked says there is more")
     r=ask(w,"liked","50");check(rows(r).first?.key=="t50" && (r["data"] as? Object)?["more"] as? Bool==false,"liked, second page")
     check(rows(ask(w,"playlist","abc123:50")).map{$0.key}==["t1","t2"] && q(log("GET /v1/playlists/abc123/items")[0])["offset"]=="50","playlist songs, without podcasts and gaps")
+    check(rows(ask(w,"playlist","abc123:50")).map{$0.place}==[50,54],"but with their real places")
     check(error(ask(w,"playlist","../me:0"))==Web.failed,"a strange playlist ID is not sent")
     s=rows(ask(w,"lists"));check(s.count==120 && s.map{$0.key}==(0..<120).map{"p\($0)"} && s[0].artist=="Ben" && s[0].cover=="https://i.scdn.co/pl","all playlists, in order",s.count)
     s=rows(ask(w,"queue"));check(s.map{$0.title}==["Song 5","Talk"] && s.last?.album=="Show","the queue, podcasts too",s)
 
+    // Albums and artists
+    func part(_ r:Object,_ k:String)->[Song] {((r["data"] as? Object)?[k] as? [Object] ?? []).compactMap(Song.init)}
+    func about(_ r:Object,_ k:String)->Song? {((r["data"] as? Object)?[k] as? Object).flatMap(Song.init)}
+    func more(_ r:Object)->Bool? {(r["data"] as? Object)?["more"] as? Bool}
+    w=client();r=ask(w,"albums","0");s=rows(r)
+    check(s.map{$0.key}==["al0","al1"] && more(r)==true && s[0].kind=="album" && s[0].title=="Album 0" && s[0].artist=="Ann, Bob" && s[0].artistID=="ann" && s[0].cover=="https://i.scdn.co/64","saved albums, without gaps",r)
+    r=ask(w,"albums","50");check(rows(r).first?.key=="al50" && more(r)==false && q(log("GET /v1/me/albums").last ?? ["q":[String:String]()])["limit"]=="50","saved albums, second page",r)
+    r=ask(w,"album","al1:0");s=rows(r)
+    check(s.map{$0.key}==["t1","t3"] && s.allSatisfy{$0.album=="Album 1" && $0.albumID=="al1" && $0.cover=="https://i.scdn.co/64" && $0.kind=="track"} && more(r)==false,"an album's songs know their album",r)
+    check(about(r,"album")?.kind=="album" && about(r,"album")?.key=="al1" && log("GET /v1/albums").count==1,"and a short album takes one request",log("GET /v1/albums").count)
+    r=ask(w,"album","big:0");check(rows(r).count==50 && more(r)==true,"a long album comes 50 at a time",rows(r).count)
+    r=ask(w,"album","big:50");check(rows(r).map{$0.key}==(50..<70).map{"t\($0)"} && more(r)==false && about(r,"album")?.key=="big" && rows(r).first?.album=="Album 1","a long album, second page",rows(r).count)
+    // Podcasts: empty entries and episodes that can't be played are left out, and the newest comes first
+    r=ask(w,"shows","0");s=rows(r);check(s.map{$0.key}==["sh0"] && s[0].kind=="show" && s[0].artist=="60 episodes" && s[0].detail=="About  it" && more(r)==true,"saved podcasts",r)
+    r=ask(w,"show","sh1:50");s=rows(r);check(s.map{$0.key}==["ep53","ep51"] && s.allSatisfy{$0.kind=="episode" && $0.album=="Show 1" && $0.albumID=="sh1" && $0.detail=="Line two" && $0.seconds==60} && s[0].date=="2026-01-26" && more(r)==false && about(r,"show")?.key=="sh1","a podcast's episodes",r)
+    r=ask(w,"search","talk");check(part(r,"songs").map{$0.key}==["t1"] && part(r,"shows").map{$0.key}==["sh1"] && part(r,"episodes").map{$0.kind}==["episode"] && log("GET /v1/search").count==1,"search finds podcasts in the same request",r)
+    w=client();r=ask(w,"artist","ann");s=part(r,"albums")
+    check(about(r,"artist").map{$0.kind=="artist" && $0.key=="ann" && $0.title=="Ann \"A\" & Co" && $0.cover=="https://i.scdn.co/160"} ?? false,"an artist",r)
+    check(part(r,"songs").map{$0.key}==["t1"],"only songs by this artist, not by a namesake",part(r,"songs"))
+    check(q(log("GET /v1/search").first ?? ["q":[String:String]()])["q"]=="artist:\"Ann A & Co\"","the artist's name is quoted safely",log("GET /v1/search"))
+    check(s.count==29 && Set(s.map{$0.title}).count==29 && s.first?.key=="al0" && s.last?.key=="al29" && s[0].kind=="album","30 albums in order, repeats dropped",s.map{$0.key})
+    check(log("GET /v1/artists/ann/albums").count==3 && log("GET /v1/artists/ann/albums").allSatisfy{q($0)["limit"]=="10"},"albums, 10 a request")
+    r=ask(w,"artist","few");check(part(r,"albums").count==2 && log("GET /v1/artists/few/albums").count==1,"few albums, one request")
+    for (op,v) in [("album","../me:0"),("artist","../me"),("artist",""),("saved","a,b/c")] {check(error(ask(w,op,v))==Web.failed,"\(op) refuses a strange ID")}
+    r=ask(w,"saved",(1...45).map{"t\($0)"}.joined(separator:","));let kept=(r["data"] as? Object)?["saved"] as? [Bool] ?? [],asked=log("GET /v1/me/library/contains").map{q($0)["uris"]!.split(separator:",").count}
+    check(kept==(1...45).map{$0%10==1} && asked.sorted()==[5,40],"which songs are liked, 40 a request",r)
+    check(q(log("GET /v1/me/library/contains").first ?? ["q":["uris":""]])["uris"]!.hasPrefix("spotify:track:t"),"liked songs are asked for by address")
+    check(((ask(w,"saved","")["data"] as? Object)?["saved"] as? [Bool])==[] && log("GET /v1/me/library/contains").count==2,"no songs, no request")
+    _=http("/_rules",["rules":[["match":"GET /v1/me/library","status":200,"body":[true]]]]);check(error(ask(w,"saved","a,b"))==Web.failed,"an answer of the wrong length is not trusted")
+
+    // Changing the library and playlists
+    let full=(Web.scopes+Web.editScopes).joined(separator:" ")
+    func body(_ o:Object?)->Object {(try? JSONSerialization.jsonObject(with:Data((o?["body"] as? String ?? "").utf8))) as? Object ?? [:]}
+    w=client();check(!w.canEdit && w.editing && ask(w,"like","t1")["error"] != nil && log().isEmpty,"no permission, nothing sent")
+    s=rows(ask(w,"lists"));check(s.count==120 && !s.contains{$0.own} && log("GET /v1/me").allSatisfy{$0["path"] as! String != "/v1/me"},"and nobody asks who you are")
+    w=client(scope:Web.scopes.joined(separator:" ")+" user-library-modify playlist-modify-public");check(!w.canEdit,"two of the three permissions are not enough")
+    w=client(scope:full);check(w.canEdit,"all three are")
+    s=rows(ask(w,"lists"));_=ask(w,"lists");check(s.count==120 && s.filter{$0.own}.map{$0.key}==["p1","p2"] && s.filter{$0.mine}.map{$0.key}==["p1"] && log("GET /v1/me").filter{$0["path"] as! String=="/v1/me"}.count==1,"knows your own and shared playlists, and asks who you are once",s.filter{$0.own})
+    w.stop();_=ask(w,"lists");check(log("GET /v1/me").filter{$0["path"] as! String=="/v1/me"}.count==2,"and again after a new start")
+    for (op,m) in [("like","PUT"),("unlike","DELETE")] {
+        r=ask(w,op,"t9");let l=log(m+" /v1/me/library");check(r["data"] is NSNull && l.count==1 && q(l[0])["uris"]=="spotify:track:t9",op,r)
+    }
+    func songs()->[String] {rows(ask(w,"playlist","mine:0")).map{$0.key}}
+    s=rows(ask(w,"playlist","abc:0"));check(s.map{$0.by}==["Ben","zed"] && s.map{$0.added}==[1793008800,0],"who added a song, by name when known, and when",s.map{($0.by,$0.added)})
+    r=ask(w,"playlist","abc:0");check((r["data"] as? Object)?["total"] as? Int==55,"how many songs a playlist has")
+    r=ask(w,"liked","0");check(rows(r).first?.added==1793008800 && (r["data"] as? Object)?["total"] as? Int==52,"when a song was liked, and how many there are",rows(r).first?.added ?? 0)
+    let linked=(ask(w,"about","4uLU6hMCjMI75M1A2tKUQC")["data"] as? Object).flatMap(Song.init);check(linked?.title=="Linked" && linked?.own==true && linked?.mine==true && linked?.artist=="Ben","the playlist of a link",linked as Any)
+    let count0=log("GET /v1/search").count;s=rows(ask(w,"search","https://open.spotify.com/intl-de/track/4uLU6hMCjMI75M1A2tKUQC?si=x"));check(s.map{$0.key}==["t7"] && log("GET /v1/search").count==count0,"a song's link finds that song without a search",s.map{$0.key})
+    check(error(ask(w,"about","../me"))==Web.failed,"a strange ID is not sent")
+    r=ask(w,"plAdd","mine:t7");check(r["data"] is NSNull && body(log("POST /v1/playlists/mine/items").last)["uris"] as? [String]==["spotify:track:t7"] && songs()==["t1","t2","t3","t7"],"adds to a playlist",r)
+    r=ask(w,"plRemove","mine:t2");check(r["data"] is NSNull && songs()==["t1","t3","t7"],"removes from a playlist",r)
+    r=ask(w,"plMove","mine:0:3");check(r["data"] is NSNull && songs()==["t3","t7","t1"] && body(log("PUT /v1/playlists/mine/items").last)["range_length"] as? Int==1,"moves a song down",r)
+    _=ask(w,"plMove","mine:2:0");check(songs()==["t1","t3","t7"],"moves a song up")
+    let puts=log("PUT /v1/playlists/mine/items").count;r=ask(w,"plMove","mine:0:3:t3");check(error(r).contains("changed somewhere else") && songs()==["t1","t3","t7"] && log("PUT /v1/playlists/mine/items").count==puts,"does not move another song when the playlist changed elsewhere",r)
+    _=ask(w,"plMove","mine:0:3:t1");check(songs()==["t3","t7","t1"],"moves the song it expects",songs());_=ask(w,"plMove","mine:2:0:t1")
+    _=ask(w,"plAdd","mine:t2:1");check(songs()==["t1","t2","t3","t7"],"puts a song back where it was",songs());_=ask(w,"plRemove","mine:t2")
+    r=ask(w,"plCreate"," Road: trip ");let made=(r["data"] as? Object).flatMap(Song.init)
+    check(made.map{$0.key=="new" && $0.title=="Road: trip" && $0.kind=="playlist" && $0.own && $0.mine && $0.artist=="Ben"} ?? false && body(log("POST /v1/me/playlists").last)["public"] as? Bool==false,"makes a private playlist",r)
+    r=ask(w,"plRename","mine:A: b");check(r["data"] is NSNull && body(log("PUT /v1/playlists/mine").last)["name"] as? String=="A: b" && log("PUT /v1/playlists/mine").last?["path"] as? String=="/v1/playlists/mine","renames, colons and all",r)
+    var refused=0;let before=log().count;for (op,v) in [("like",""),("plAdd","mine"),("plAdd","mine:../x"),("plAdd","mine:t1:x"),("plAdd","mine:t1:-1"),("plRemove",":t1"),("plMove","mine:1"),("plMove","mine:-1:2"),("plMove","mine:a:2"),("plCreate","  "),("plRename","mine: "),("plRename","mine")] where ask(w,op,v)["error"] != nil {refused+=1}
+    check(refused==12 && log().count==before,"half a request is never sent",refused)
+    w=client(rules:[["match":"PUT /v1/me/library","status":403]],scope:full);check(error(ask(w,"like","a")).contains("denied") && ask(w,"like","b")["error"]==nil,"a refused change does not block the next")
+    // A read that began before a change must not answer one that began after it.
+    for (op,v,want) in [("plAdd","mine:t7",["t1","t2","t3","t7"]),("plRemove","mine:t1",["t2","t3"]),("plMove","mine:0:2",["t2","t1","t3"])] {
+        w=client(rules:[["match":"GET /v1/playlists/mine/items","delay":0.8]],scope:full);var old:Object?;w.ask("playlist","mine:0"){old=$0};wait{log("GET").count==1}
+        _=ask(w,op,v);let new=songs();check(new==want && old==nil,"\(op): a new read is really new",new);wait{old != nil};check(old.map(rows)?.map{$0.key}==["t1","t2","t3"],"and the old one still ends")
+    }
+    w=client(rules:[["match":"PUT /v1/me/library","delay":0.6]],scope:full);_=ask(w,"devices");var turn=[String]()
+    for (op,v) in [("like","a"),("unlike","a"),("pause",""),("next","")] {w.ask(op,v){_ in turn.append(op)}}
+    wait{turn.count==4};check(turn==["pause","next","like","unlike"],"changes keep their order and never hold up the player",turn);w.stop()   // or its look at the player lands in a later log
+    w=client(rules:[["match":"PUT /v1/me/library","delay":0.4]],scope:full);var after=false;w.ask("like","a"){_ in after=true};w.ask("like","b"){_ in after=true};settle(0.1);w.stop();settle(0.6);check(!after && log("PUT").count==1,"stopping drops waiting changes")
+
     // Other devices
     w=client();check(error(ask(w,"next"))==Web.noDevice && log("POST").isEmpty,"no device, no command")
     r=ask(w,"devices");let d=(r["data"] as! Object)["devices"] as! [Object]
-    check(d.map{$0["id"] as! String}==["d1","d2"] && (r["data"] as! Object)["selected"] as? String=="d2","devices, web player chosen",r)
+    check(d.compactMap(Output.init).filter{!$0.locked}.map(\.id)==["d1","d2"] && (r["data"] as! Object)["selected"] as? String=="d2","devices, web player chosen",r)
     var states=[Object]();w.changed={states.append($0)}
     _=ask(w,"track","a,b");let sent=log("PUT /v1/me/player/play")
     check(sent.count==1 && (sent[0]["body"] as! String).contains("spotify:track:b") && q(sent[0])["device_id"]=="d2","plays several songs",sent)
@@ -75,6 +148,9 @@ func runWebTest()->Never {
         _=ask(w,op,v);let l=log("PUT /v1/me/player/"+p);check(l.count==1 && q(l[0])[k]==x && q(l[0])["device_id"]=="d1",op,l)
     }
     _=ask(w,"add","zz");check(q(log("POST /v1/me/player/queue").first ?? ["q":[String:String]()])["uri"]=="spotify:track:zz","adds to the queue")
+    _=ask(w,"add","episode:e1");check(q(log("POST /v1/me/player/queue").last!)["uri"]=="spotify:episode:e1","adds an episode to the queue")
+    _=ask(w,"addOn","mac1 episode:e2");let on=q(log("POST /v1/me/player/queue").last!);check(on["uri"]=="spotify:episode:e2" && on["device_id"]=="mac1" && w.target=="d1","adds to a device without moving to it",on)
+    _=ask(w,"episode","e1");check((log("PUT /v1/me/player/play").last?["body"] as? String ?? "").contains("spotify:episode:e1"),"plays an episode")
     _=ask(w,"list","pp");check((log("PUT /v1/me/player/play").last?["body"] as? String ?? "").contains("spotify:playlist:pp"),"plays a playlist")
     _=ask(w,"list","album:al");check((log("PUT /v1/me/player/play").last?["body"] as? String ?? "").contains("spotify:album:al"),"plays an album")
     _=http("/_rules",["rules":[["match":"POST /v1/me/player/next","status":404]]]);check(error(ask(w,"next"))==Web.noDevice && w.target==nil,"a device that is gone is forgotten")
@@ -138,7 +214,7 @@ func runWebTest()->Never {
     w.signIn{said.append($0)};wait{page != nil}
     let p=Dictionary(uniqueKeysWithValues:(URLComponents(url:page ?? URL(string:"x:")!,resolvingAgainstBaseURL:false)?.queryItems ?? []).map{($0.name,$0.value ?? "")})
     check(page?.path=="/authorize" && p["code_challenge_method"]=="S256" && p["response_type"]=="code" && p["redirect_uri"]=="http://127.0.0.1:\(door)/login" && p["client_id"]=="0123456789abcdef0123456789abcdef","opens Spotify's page",page ?? "nothing")
-    check(p["scope"]?.split(separator:" ").count==7 && !(p["scope"] ?? "").contains("playlist-modify") && !(p["scope"] ?? "").contains("library-modify"),"asks for seven permissions, none new")
+    check(p["scope"].map{Set($0.split(separator:" ").map(String.init))}==Set(Web.scopes+["user-library-modify","playlist-modify-public","playlist-modify-private"]),"asks for ten permissions")
     let idle=NWConnection(host:"127.0.0.1",port:NWEndpoint.Port(rawValue:door)!,using:.tcp);idle.start(queue:.main);settle(0.1)   // connects and says nothing
     check(visit("/favicon.ico")==404 && visit("/login?code=x&state=wrong")==404 && said.isEmpty,"ignores strangers")
     check(visit("/login?code=abc&state="+(p["state"] ?? ""))==200,"an idle connection is not in the way");wait{!said.isEmpty}
@@ -150,11 +226,62 @@ func runWebTest()->Never {
     page=nil;w.signIn{said.append($0)};wait{page != nil};let st=URLComponents(url:page!,resolvingAgainstBaseURL:false)!.queryItems!.first{$0.name=="state"}!.value!
     check(visit("/login?error=access_denied&state="+st)==200 && said==["Sign-in was cancelled."] && !w.signedIn,"saying no on Spotify's page",said)
 
+    page=nil;said=[];w.editing=false;w.signIn{said.append($0)};wait{page != nil};let more3=URLComponents(url:page!,resolvingAgainstBaseURL:false)!.queryItems!
+    check(Set(more3.first{$0.name=="scope"}!.value!.split(separator:" ").map(String.init))==Set(Web.scopes) && Web.scopes.count==7,"without editing, seven")
+    _=http("/_rules",["rules":[["match":"POST /api/token","status":200,"body":["access_token":"n","refresh_token":"m","expires_in":3600,"scope":full]]]]);_=visit("/login?code=c&state="+more3.first{$0.name=="state"}!.value!);wait{!said.isEmpty}
+    check(said.count==1 && said[0]==nil && w.canEdit,"and then may edit",said);try! w.signOut();check(!w.canEdit,"until you sign out")
+
+    // Signing in again from inside the app, for likes and edits. The old sign-in stays until the new one is there.
+    func owned(_ scope:String,expired:Bool=false,rules:[Object]=[])->Web {
+        let w=client(expired:expired,scope:scope);_=w.useClientID(earlier);_=http("/_rules",["rules":rules]);w.openPage={page=$0};page=nil;return w
+    }
+    func come(_ answer:String){wait{page != nil};let s=URLComponents(url:page!,resolvingAgainstBaseURL:false)!.queryItems!.first{$0.name=="state"}!.value!;page=nil;_=visit("/login?\(answer)&state="+s)}
+    let granted:Object=["match":"POST /api/token","status":200,"body":["access_token":"n","refresh_token":"m","expires_in":3600,"scope":full]]
+    w=owned(Web.scopes.joined(separator:" "),rules:[granted]);let p2=Player();p2.web=w;p2.ready=true;p2.checkEdit()
+    check(p2.offerEdit && !p2.canEdit && p2.edit==nil,"an older sign-in is offered likes and edits")
+    p2.signAgain();come("error=access_denied");check(p2.ready && p2.message=="Sign-in was cancelled." && p2.offerEdit && w.signedIn && ask(w,"recent","0")["error"]==nil,"saying no keeps everything as it was",p2.message)
+    p2.signAgain();come("code=c");wait{p2.canEdit};check(p2.canEdit && !p2.offerEdit && p2.ready && p2.message.contains("now like songs"),"saying yes turns them on without signing out",p2.message)
+    wait{p2.edit?.lists != nil};check(p2.edit?.lists?.count==2,"and your playlists can be changed");p2.canEdit=false;w.stop()
+    w=owned(full);p2.web=w;p2.checkEdit();check(p2.canEdit && !p2.offerEdit,"a new sign-in is not asked again");p2.canEdit=false;p2.ready=false
+    w=owned("a b",expired:true,rules:[["match":"POST /api/token","delay":0.6,"status":200,"body":["access_token":"late","refresh_token":"late","expires_in":3600]],granted])
+    w.ask("search","a"){_ in};wait{log("POST").count==1};said=[];w.signIn{said.append($0)};come("code=c");wait{!said.isEmpty};settle(0.8)
+    check(w.canEdit && saved()["refresh_token"] as? String=="m","a late token of the old sign-in does not replace the new one",saved()["refresh_token"] ?? "-")
+    w=client();check(w.needsOwnID,"a sign-in from 0.5 needs your own client ID first")
+    // Nothing of the old sign-in may go before Spotify has said yes to the new client ID.
+    let newID=String(repeating:"a",count:32),old3=client();w=old3;w.openPage={page=$0};page=nil
+    let p3=Player();p3.web=w;p3.ready=true;p3.checkEdit();p3.signAgain();check(p3.askID && p3.ready && w.signedIn,"asking for the client ID stops nothing")
+    p3.keepID();check(!p3.askID && p3.ready,"and there is a way back")
+    p3.signAgain();p3.useID(newID);check(!p3.askID && p3.ready && w.ownID==nil,"music goes on while the browser is open")
+    come("error=access_denied");check(p3.ready && p3.message=="Sign-in was cancelled." && w.ownID==nil && w.signedIn && ask(w,"recent","0")["error"]==nil && Web(folder:temp,defaults:defaults).signedIn,"saying no to a new client ID keeps the old sign-in, also after a restart",p3.message)
+    _=http("/_rules",["rules":[["match":"POST /api/token","status":400,"body":["error":"invalid_client"]]]]);p3.message="";p3.signAgain();p3.useID(newID);come("code=c");wait{!p3.message.isEmpty && !p3.message.contains("browser")}
+    check(w.ownID==nil && w.signedIn && p3.ready,"nor does a wrong client ID harm it",p3.message)
+    p3.library.rows["lists"]=[Song(["id":"p1","name":"List 1","kind":"playlist"])!]
+    _=http("/_rules",["rules":[granted]]);p3.signAgain();p3.useID(newID);come("code=c");wait{p3.canEdit};check(w.ownID==newID && w.signedIn && p3.canEdit && p3.ready,"saying yes takes the new one",w.ownID ?? "-")
+    wait{p3.library.rows["lists"]!.contains{$0.own}};check(p3.library.rows["lists"]!.contains{$0.own},"and the sidebar knows which playlists are yours")
+    p3.canEdit=false;p3.ready=false;w.stop()
+
     // A private copy with a client ID built in: plain Connect.
     w=client();try! w.signOut();w.builtIn=(earlier,"/given");said=[];page=nil;w.openPage={page=$0};w.signIn{said.append($0)};wait{page != nil}
     let own=URLComponents(url:page!,resolvingAgainstBaseURL:false)!.queryItems!;func item(_ n:String)->String {own.first{$0.name==n}?.value ?? ""}
     check(item("client_id")==earlier && item("redirect_uri")=="http://127.0.0.1:\(door)/given" && visit("/given?code=c&state="+item("state"))==200,"a private copy needs no client ID");wait{!said.isEmpty}
     check(said.count==1 && said[0]==nil && saved()["access_token"] is String,"and signs in",said);w.stop()
+
+    // Speakers that Spotify lets no other app control.
+    func devices(_ w:Web)->[Output] {((ask(w,"devices","playing")["data"] as? Object)?["devices"] as? [Object] ?? []).compactMap(Output.init)}
+    func names(_ all:[Output],_ locked:Bool)->[String] {all.filter{$0.locked==locked}.map(\.name)}
+    let sonos:Object=["id":NSNull(),"name":"Living Room","type":"Speaker","is_restricted":true,"volume_percent":20],alone:Object=["match":"GET /v1/me/player/devices","status":200,"body":["devices":[["id":"d2","name":"Web Player (Firefox)"]]]]
+    func plays(_ d:Object)->Object {["match":"GET /v1/me/player","status":200,"times":9,"body":["device":d,"is_playing":true,"item":["id":"t1","type":"track","name":"Theirs"]]]}
+    w=client();var all=devices(w)
+    check(names(all,false)==["Phone","Web Player (Firefox)"] && names(all,true)==["TV","Kitchen"],"names the devices it cannot control, after the others",all.map(\.name))
+    check(log("GET").count==1,"and asks nothing more while one of ours is active",log("GET").count)
+    w=client(rules:[alone,plays(sonos)]);all=devices(w)
+    check(names(all,true)==["Living Room"] && all.last?.playing==true && w.target=="d2","names a speaker that plays but is not in the list, and never targets it",all)
+    w=client(rules:[alone,plays(sonos)]);_=ask(w,"devices");check(log("GET").count==1,"a start does not wait for that")
+    w=client(rules:[alone,["match":"GET /v1/me/player","status":500]]);check(names(devices(w),false)==["Web Player (Firefox)"],"the list still comes when that question fails")
+    w=client(rules:[alone,plays(["id":NSNull(),"name":"Needle","is_restricted":true])]);check(names(devices(w),true).isEmpty,"the old helper's names stay hidden")
+    w=client(rules:[alone,plays(["id":"d2","name":"Web Player (Firefox)","is_restricted":true])]);all=devices(w);check(names(all,true)==["Web Player (Firefox)"] && all.count==1 && w.target==nil,"a device that became restricted is no longer ours",all)
+    w=client();_=ask(w,"devices");_=http("/_rules",["rules":[plays(["id":"d2","name":"Web Player (Firefox)","is_restricted":true])]])
+    check(ask(w,"refresh")["data"] is NSNull && w.target==nil,"nor is its music");_=ask(w,"pause");check(log("PUT").isEmpty,"and no command goes to it",log("PUT"))
 
     // The whole app on top of it. Its player is a missing program in the same folder, so nothing plays.
     w=client(expired:true);let app=Player(),e=Engine(folder:temp,defaults:defaults);e.binary=temp.appendingPathComponent("none");app.attach(e);app.soloist=e;app.web=w

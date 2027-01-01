@@ -1,0 +1,112 @@
+# The texts below, in the languages after the tab, are the wording of Spotifast's contributors
+# (github.com/crmne/spotifast, MIT, assets/i18n/*.po), at most with a changed ending or placeholder.
+# The other texts have not been checked by native speakers. Corrections are welcome.
+%@ left	de es id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+%lld episodes	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+%lld hr %lld min	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+%lld min	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+ALBUM	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+ARTIST	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Add to playlist	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Add to queue	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Album	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Albums	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Artist	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Artists	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Back	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Cancel	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Check the spelling, or try fewer words.	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Client ID	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Close	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Connect to a device	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Connecting to Spotify…	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Connecting…	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Copied	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Copy	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Create	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Cut	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Dark	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Done	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Episodes	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Equalizer	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Follow System	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Forward	de es id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Go to album	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Go to artist	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Go to podcast	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Good afternoon	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Good evening	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Good morning	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Home	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Keyboard Shortcuts	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Library	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Light	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Liked Songs	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr vi zh-Hans zh-Hant
+Link copied	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Listening on this device	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Loading…	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Local files	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Lyrics	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Mini Player	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Move Down	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Move Up	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Move down	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Move up	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Mute	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Mute or Unmute	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Name	de es fr id it ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+New Playlist…	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+New playlist	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+New playlist…	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Next	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Next up	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+No devices found. Open Spotify on another device, then refresh.	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+No playlists yet	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+No podcasts yet	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Not now	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Nothing here yet	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Nothing playing	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Now playing	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Off	de es fr id it ja ko nl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Paste	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Paste it here.	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Pause	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Play	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Play a song to see its lyrics.	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Play here	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Play or Pause	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Playing on %@	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Playlist	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Playlist name	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Playlists	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Podcast	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Podcasts	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Previous	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Queue	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Recently played	de fr id it nl pl sv tr vi zh-Hans zh-Hant
+Refresh	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Remove from This Playlist	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Remove from this playlist	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Repeat	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr vi zh-Hant
+Save	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Search	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Select All	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Show less	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Shuffle	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Sign Out	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Sign in with Spotify	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Sleep Timer	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Sleep timer	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Soloist key	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Songs	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Sort by length	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Space	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Start listening	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Starting…	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+TITLE	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Try again	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Turn Off	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Turn off	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Unmute	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+What do you want to play?	de es fr id it ja ko nl pl pt-BR pt-PT ru sv tr uk vi zh-Hans zh-Hant
+Your playlists	de es fr id it ja ko nl pl pt-BR sv tr uk vi zh-Hans zh-Hant

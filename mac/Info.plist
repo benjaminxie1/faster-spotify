@@ -4,8 +4,9 @@
 <key>CFBundleIdentifier</key><string>local.benjaminx.Needle</string>
 <key>CFBundleExecutable</key><string>Faster Spotify</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>6</string>
-<key>CFBundleShortVersionString</key><string>0.5</string>
+<key>CFBundleVersion</key><string>9</string>
+<key>CFBundleShortVersionString</key><string>0.8</string>
+<key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>CFBundleIconFile</key><string>Faster Spotify</string>
 <key>NSLocalNetworkUsageDescription</key><string>Lets the Spotify app on your phone pair with the player on this Mac.</string>
 <key>NSBonjourServices</key><array><string>_spotify-connect._tcp</string></array>

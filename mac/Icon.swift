@@ -1,27 +1,37 @@
+// The app icon: a play button made of sound bars. swift Icon.swift writes Needle.iconset; swift Icon.swift FILE PIXELS writes one picture.
+// The same numbers are in assets/logo.svg.
 import AppKit
-let dir="Needle.iconset"
-try FileManager.default.createDirectory(atPath:dir,withIntermediateDirectories:true)
-for size in [16,32,128,256,512] {
- for scale in [1,2] {
-  let pixels=size*scale
-  let image=NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:pixels,pixelsHigh:pixels,bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0)!
-  NSGraphicsContext.saveGraphicsState()
-  NSGraphicsContext.current=NSGraphicsContext(bitmapImageRep:image)
-  NSGraphicsContext.current!.cgContext.scaleBy(x:CGFloat(pixels)/1024,y:CGFloat(pixels)/1024)
-  let rect=NSRect(x:95,y:95,width:834,height:834)
-  let tile=NSBezierPath(roundedRect:rect,xRadius:189,yRadius:189)
-  let shadow=NSShadow()
-  shadow.shadowOffset=NSSize(width:0,height:-12);shadow.shadowBlurRadius=23;shadow.shadowColor=NSColor.black.withAlphaComponent(0.28)
-  NSGraphicsContext.saveGraphicsState();shadow.set();NSColor.black.setFill();tile.fill();NSGraphicsContext.restoreGraphicsState()
-  NSGradient(starting:NSColor(srgbRed:0.19,green:0.94,blue:0.47,alpha:1),ending:NSColor(srgbRed:0.04,green:0.69,blue:0.27,alpha:1))!.draw(in:tile,angle:-74)
-  func disk(_ r:CGFloat)->NSBezierPath{NSBezierPath(ovalIn:NSRect(x:512-r,y:512-r,width:r*2,height:r*2))}
-  let dark=NSColor(white:0.066,alpha:1)
-  NSGradient(colors:[dark,NSColor(white:0.23,alpha:1),dark,NSColor(white:0.19,alpha:1),dark])!.draw(in:disk(329),angle:45)
-  NSColor.white.withAlphaComponent(0.10).setStroke()
-  for i in 0..<13 {let ring=disk(CGFloat(144+i*14));ring.lineWidth=3;ring.stroke()}
-  NSColor(srgbRed:0.13,green:0.87,blue:0.39,alpha:1).setFill();disk(118).fill();dark.setFill();disk(24).fill()
-  NSGraphicsContext.restoreGraphicsState()
-  let file=dir+"/icon_\(size)x\(size)"+(scale==2 ? "@2x":"")+".png"
-  try image.representation(using:.png,properties:[:])!.write(to:URL(fileURLWithPath:file))
- }
+func c(_ hex:Int)->NSColor {NSColor(srgbRed:CGFloat(hex>>16&255)/255,green:CGFloat(hex>>8&255)/255,blue:CGFloat(hex&255)/255,alpha:1)}
+func picture(_ pixels:Int)->Data {
+    let image=NSBitmapImageRep(bitmapDataPlanes:nil,pixelsWide:pixels,pixelsHigh:pixels,bitsPerSample:8,samplesPerPixel:4,hasAlpha:true,isPlanar:false,colorSpaceName:.deviceRGB,bytesPerRow:0,bitsPerPixel:0)!
+    NSGraphicsContext.saveGraphicsState();defer{NSGraphicsContext.restoreGraphicsState()}
+    let g=NSGraphicsContext(bitmapImageRep:image)!;NSGraphicsContext.current=g;let px=CGFloat(pixels)/1024
+    g.cgContext.scaleBy(x:px,y:px)
+    let tile=NSBezierPath(roundedRect:NSRect(x:100,y:100,width:824,height:824),xRadius:186,yRadius:186)
+    NSGraphicsContext.saveGraphicsState()
+    let shadow=NSShadow();shadow.shadowOffset=NSSize(width:0,height:-12*px);shadow.shadowBlurRadius=24*px;shadow.shadowColor=NSColor.black.withAlphaComponent(0.28);shadow.set()
+    c(0x0c0e12).setFill();tile.fill();NSGraphicsContext.restoreGraphicsState()
+    // One color a row: NSGradient's fine noise made the icon file half a megabyte larger.
+    NSGraphicsContext.saveGraphicsState();tile.addClip()
+    for row in 0..<pixels {
+        let t=min(1,max(0,(CGFloat(row)+0.5)/px-100)/824);func mix(_ a:CGFloat,_ b:CGFloat)->CGFloat {((b+(a-b)*t).rounded())/255}
+        NSColor(srgbRed:mix(0x23,0x0c),green:mix(0x27,0x0e),blue:mix(0x2e,0x12),alpha:1).setFill();NSRect(x:0,y:CGFloat(row)/px,width:1024,height:1/px).fill()
+    }
+    NSGraphicsContext.restoreGraphicsState()
+    // A faint edge, for dark backgrounds
+    let edge=NSBezierPath(roundedRect:NSRect(x:104,y:104,width:816,height:816),xRadius:182,yRadius:182);edge.lineWidth=8;NSColor.white.withAlphaComponent(0.14).setStroke();if pixels>32 {edge.stroke()}
+    // Left edge, width and heights of the bars. The two smallest sizes have their own, on whole pixels.
+    var x:CGFloat=317,w:CGFloat=62,step:CGFloat=96,round:CGFloat=31,bars:[CGFloat]=[480,380,280,180,80]
+    if pixels==16 {x=256;w=128;step=192;round=40;bars=[640,384,128]}
+    if pixels==32 {x=288;w=64;step=96;round=24;bars=[576,448,320,192,64]}
+    c(0x5fe07c).setFill()
+    for h in bars {NSBezierPath(roundedRect:NSRect(x:x,y:512-h/2,width:w,height:h),xRadius:round,yRadius:round).fill();x+=step}
+    return image.representation(using:.png,properties:[:])!
+}
+let a=CommandLine.arguments
+if a.count==3 {try picture(Int(a[2])!).write(to:URL(fileURLWithPath:a[1]))} else {
+    try FileManager.default.createDirectory(atPath:"Needle.iconset",withIntermediateDirectories:true)
+    for size in [16,32,128,256,512] {for scale in [1,2] {
+        try picture(size*scale).write(to:URL(fileURLWithPath:"Needle.iconset/icon_\(size)x\(size)\(scale==2 ? "@2x":"").png"))
+    }}
 }

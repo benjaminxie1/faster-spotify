@@ -1,6 +1,6 @@
 import AppKit
 // --bench-ui: what everyday actions cost, counted in instructions executed. Hidden, mock data, no network, no account.
-private func used()->(work:Double,mb:Double) {
+func used()->(work:Double,mb:Double) {
     var r=rusage_info_v4()
     withUnsafeMutablePointer(to:&r){p in p.withMemoryRebound(to:rusage_info_t?.self,capacity:1){_=proc_pid_rusage(getpid(),RUSAGE_INFO_V4,$0)}}
     return (Double(r.ri_instructions)/1e6,Double(r.ri_phys_footprint)/1048576)
@@ -24,14 +24,18 @@ func benchUI(){
         ("next song",10,{i in state(4+i)}),
         ("type a letter",10,{i in p.query+="a"}),
         ("change tab",6,{i in p.query="";p.navigate(["liked","recent"][i%2])}),
+        ("open Home",1,{_ in p.navigate("home")}),
         ("open queue",4,{_ in p.openQueue()}),
-        ("idle",10,{_ in})
+        ("idle",10,{_ in}),
+        ("library of 500",1,{_ in p.library.learn(Page((0..<500).map{["id":"p\($0)","name":"Playlist \($0)","owner":["Someone"]] as Object},"lists"),"lists:0")}),
+        ("next song after",10,{i in state(20+i)})
     ]
     func run(_ s:Int){
         guard s<steps.count else{print(String(format:"memory %.1f",used().mb));fflush(stdout);NSApp.terminate(nil);return}
         let (name,times,act)=steps[s],before=used().work
         func one(_ i:Int){
             guard i<times else{
+                if name=="idle" {print(String(format:"memory before the library %.1f",used().mb))}
                 // Let animations finish, and charge them to the action that started them.
                 DispatchQueue.main.asyncAfter(deadline:.now()+0.4){
                     print(String(format:"%@\t%.2f",name,(used().work-before)/Double(times)));run(s+1)
